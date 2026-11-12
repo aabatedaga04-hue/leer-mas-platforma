@@ -1,0 +1,476 @@
+/**
+ * Capa de acceso a datos del módulo Bibliotecas.
+ *
+ *   CU08 Registrar Ejemplar           -> tabla ejemplar
+ *   CU09 Préstamo y devolución        -> fn_registrar_prestamo / fn_registrar_devolucion
+ *   CU10 Consultar préstamos (lector) -> tabla prestamo
+ *   CU11 Analíticas                   -> prestamo + ejemplar + metrica_institucion
+ *   CU16 Solicitudes de rol           -> fn_listar_solicitudes_rol / fn_resolver_solicitud_rol
+ *
+ * Las funciones SQL están en database/bibliotecas_cu08_cu16.sql. Los permisos
+ * los aplica la RLS: acá no se filtra "por seguridad", solo para la vista.
+ */
+
+import { supabase } from '../../supabaseClient'
+
+export const ESTADO_EJEMPLAR = {
+  DISPONIBLE: 'disponible',
+  PRESTADO: 'prestado',
+  EN_REPARACION: 'en_reparacion',
+}
+
+export const ETIQUETA_ESTADO_EJEMPLAR = {
+  disponible: 'Disponible',
+  prestado: 'Prestado',
+  en_reparacion: 'En reparación',
+}
+
+export const ESTADO_PRESTAMO = {
+  ACTIVO: 'activo',
+  ATRASADO: 'atrasado',
+  DEVUELTO: 'devuelto',
+}
+
+export const ETIQUETA_ESTADO_PRESTAMO = {
+  activo: 'Activo',
+  atrasado: 'Atrasado',
+  devuelto: 'Devuelto',
+}
+
+/** Días de préstamo que se proponen por defecto al registrar uno. */
+export const DIAS_PRESTAMO_POR_DEFECTO = 14
+
+const BUCKET_DOCUMENTOS = 'documentacion-institucional'
+
+/** Error de dominio: mensaje ya listo para mostrarle al usuario. */
+export class BibliotecasError extends Error {
+  constructor(message, { cause = null } = {}) {
+    super(message)
+    this.name = 'BibliotecasError'
+    this.cause = cause
+  }
+}
+
+function traducirError(error, accion) {
+  if (!error?.code && /fetch|network/i.test(error?.message ?? '')) {
+    return new BibliotecasError(
+      'No se pudo conectar con el servidor. Revisá tu conexión e intentá de nuevo.',
+      { cause: error },
+    )
+  }
+
+  // La función no existe: falta correr el script del módulo en Supabase.
+  if (error?.code === 'PGRST202' || error?.code === '42883') {
+    return new BibliotecasError(
+      'La base está desactualizada. Corré database/bibliotecas_cu08_cu16.sql en el SQL Editor.',
+      { cause: error },
+    )
+  }
+
+  if (error?.code === '23505') {
+    return new BibliotecasError('Ya tenés un ejemplar con ese código interno.', { cause: error })
+  }
+
+  // P0001, 42501 y 22007 los levantan las funciones con un mensaje ya redactado.
+  if (['P0001', '42501', '22007'].includes(error?.code) && error?.message) {
+    return new BibliotecasError(error.message, { cause: error })
+  }
+
+  return new BibliotecasError(`No se pudo ${accion}. ${error?.message ?? ''}`.trim(), {
+    cause: error,
+  })
+}
+
+async function idUsuarioActual() {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) throw new BibliotecasError('Necesitás iniciar sesión.')
+  return user.id
+}
+
+/** Fecha local en formato YYYY-MM-DD (lo que espera una columna DATE). */
+export function fechaISO(fecha = new Date()) {
+  const anio = fecha.getFullYear()
+  const mes = String(fecha.getMonth() + 1).padStart(2, '0')
+  const dia = String(fecha.getDate()).padStart(2, '0')
+  return `${anio}-${mes}-${dia}`
+}
+
+export function sumarDias(dias, desde = new Date()) {
+  const fecha = new Date(desde)
+  fecha.setDate(fecha.getDate() + dias)
+  return fecha
+}
+
+/** "2026-11-12" o un timestamp -> "12/11/2026". */
+export function formatearFecha(valor) {
+  if (!valor) return '—'
+  const [anio, mes, dia] = String(valor).slice(0, 10).split('-')
+  return `${dia}/${mes}/${anio}`
+}
+
+/** PostgREST devuelve objeto o arreglo según la relación; se normaliza a uno. */
+function unoSolo(valor) {
+  return Array.isArray(valor) ? (valor[0] ?? null) : (valor ?? null)
+}
+
+/**
+ * Un préstamo activo con la fecha estimada vencida se muestra como atrasado.
+ * No se persiste: así no depende de un proceso programado.
+ */
+export function estadoEfectivo(prestamo, hoy = fechaISO()) {
+  if (prestamo.estado === ESTADO_PRESTAMO.DEVUELTO) return ESTADO_PRESTAMO.DEVUELTO
+  if (prestamo.estado === ESTADO_PRESTAMO.ATRASADO) return ESTADO_PRESTAMO.ATRASADO
+  return prestamo.fechaDevolucionEstimada < hoy ? ESTADO_PRESTAMO.ATRASADO : ESTADO_PRESTAMO.ACTIVO
+}
+
+const CAMPOS_LIBRO = 'id_obra, autor_texto, portada_url, isbn, obra ( titulo )'
+
+function normalizarLibro(libro) {
+  const datos = unoSolo(libro)
+  if (!datos) return { id: null, titulo: 'Libro no disponible', autor: null, portadaUrl: null }
+  return {
+    id: datos.id_obra,
+    titulo: unoSolo(datos.obra)?.titulo ?? 'Sin título',
+    autor: datos.autor_texto,
+    portadaUrl: datos.portada_url,
+    isbn: datos.isbn,
+  }
+}
+
+// ------------------------------------------------------------------
+// CU08 — Ejemplares
+// ------------------------------------------------------------------
+
+function normalizarEjemplar(fila) {
+  return {
+    id: fila.id_ejemplar,
+    codigoInterno: fila.codigo_interno,
+    ubicacion: fila.ubicacion,
+    estado: fila.estado,
+    libro: normalizarLibro(fila.libro),
+  }
+}
+
+/** Ejemplares de la biblioteca logueada, del más nuevo al más viejo. */
+export async function listarEjemplaresPropios() {
+  const idBiblioteca = await idUsuarioActual()
+  const { data, error } = await supabase
+    .from('ejemplar')
+    .select(`id_ejemplar, codigo_interno, ubicacion, estado, libro ( ${CAMPOS_LIBRO} )`)
+    .eq('id_biblioteca', idBiblioteca)
+    .order('id_ejemplar', { ascending: false })
+
+  if (error) throw traducirError(error, 'cargar los ejemplares')
+  return (data ?? []).map(normalizarEjemplar)
+}
+
+/**
+ * Busca libros ya catalogados por título. Solo libros: un ejemplar físico no
+ * puede colgar de un escrito de la comunidad.
+ */
+export async function buscarLibrosCatalogados(texto) {
+  const termino = texto.trim()
+  if (termino.length < 2) return []
+
+  const { data, error } = await supabase
+    .from('vista_obra_busqueda')
+    .select('id_obra, titulo, autor, portada_url')
+    .eq('tipo', 'libro')
+    .ilike('titulo', `%${termino}%`)
+    .order('titulo')
+    .limit(8)
+
+  if (error) throw traducirError(error, 'buscar libros')
+  return (data ?? []).map((fila) => ({
+    id: fila.id_obra,
+    titulo: fila.titulo,
+    autor: fila.autor,
+    portadaUrl: fila.portada_url,
+  }))
+}
+
+export async function registrarEjemplar({ idLibro, codigoInterno, ubicacion }) {
+  const idBiblioteca = await idUsuarioActual()
+  if (!idLibro) throw new BibliotecasError('Elegí un libro del catálogo.')
+  if (!codigoInterno?.trim()) throw new BibliotecasError('El código interno es obligatorio.')
+
+  const { error } = await supabase.from('ejemplar').insert({
+    id_biblioteca: idBiblioteca,
+    id_libro: idLibro,
+    codigo_interno: codigoInterno.trim(),
+    ubicacion: ubicacion?.trim() || null,
+  })
+  if (error) throw traducirError(error, 'registrar el ejemplar')
+}
+
+/**
+ * Edita ubicación y estado. El paso a/desde "prestado" lo hacen solo
+ * préstamo y devolución, para que el estado no contradiga a la tabla prestamo.
+ */
+export async function actualizarEjemplar(idEjemplar, { ubicacion, estado }) {
+  if (estado === ESTADO_EJEMPLAR.PRESTADO) {
+    throw new BibliotecasError('Un ejemplar pasa a "prestado" solo al registrar un préstamo.')
+  }
+
+  const { data, error } = await supabase
+    .from('ejemplar')
+    .update({ ubicacion: ubicacion?.trim() || null, estado })
+    .eq('id_ejemplar', idEjemplar)
+    .neq('estado', ESTADO_EJEMPLAR.PRESTADO)
+    .select('id_ejemplar')
+
+  if (error) throw traducirError(error, 'actualizar el ejemplar')
+  if (!data?.length) {
+    throw new BibliotecasError('No se puede editar un ejemplar prestado. Registrá antes la devolución.')
+  }
+}
+
+// ------------------------------------------------------------------
+// CU09 — Préstamos (vista de la biblioteca)
+// ------------------------------------------------------------------
+
+function normalizarPrestamo(fila) {
+  const ejemplar = unoSolo(fila.ejemplar)
+  const lector = unoSolo(fila.lector_escritor)
+  const biblioteca = unoSolo(ejemplar?.biblioteca)
+  return {
+    id: fila.id_prestamo,
+    fechaPrestamo: fila.fecha_prestamo,
+    fechaDevolucionEstimada: fila.fecha_devolucion_estimada,
+    fechaDevolucionReal: fila.fecha_devolucion_real,
+    estado: fila.estado,
+    lector: lector ? { id: lector.id_usuario, apodo: lector.apodo } : null,
+    ejemplar: ejemplar
+      ? {
+          id: ejemplar.id_ejemplar,
+          codigoInterno: ejemplar.codigo_interno,
+          ubicacion: ejemplar.ubicacion,
+          libro: normalizarLibro(ejemplar.libro),
+          biblioteca: biblioteca
+            ? { nombre: biblioteca.nombre, direccion: biblioteca.direccion }
+            : null,
+        }
+      : null,
+  }
+}
+
+const CAMPOS_PRESTAMO =
+  'id_prestamo, fecha_prestamo, fecha_devolucion_estimada, fecha_devolucion_real, estado, ' +
+  'lector_escritor ( id_usuario, apodo ), ' +
+  `ejemplar!inner ( id_ejemplar, id_biblioteca, codigo_interno, ubicacion, biblioteca ( nombre, direccion ), libro ( ${CAMPOS_LIBRO} ) )`
+
+/** Préstamos de los ejemplares de la biblioteca logueada. */
+export async function listarPrestamosBiblioteca({ soloAbiertos = false } = {}) {
+  const idBiblioteca = await idUsuarioActual()
+  let consulta = supabase
+    .from('prestamo')
+    .select(CAMPOS_PRESTAMO)
+    .eq('ejemplar.id_biblioteca', idBiblioteca)
+    .order('fecha_prestamo', { ascending: false })
+
+  if (soloAbiertos) consulta = consulta.neq('estado', ESTADO_PRESTAMO.DEVUELTO)
+
+  const { data, error } = await consulta
+  if (error) throw traducirError(error, 'cargar los préstamos')
+  return (data ?? []).map(normalizarPrestamo)
+}
+
+/** Lectores por apodo, para elegir a quién se le presta. */
+export async function buscarLectores(texto) {
+  const termino = texto.trim()
+  if (termino.length < 2) return []
+
+  const { data, error } = await supabase
+    .from('lector_escritor')
+    .select('id_usuario, apodo')
+    .ilike('apodo', `%${termino}%`)
+    .order('apodo')
+    .limit(8)
+
+  if (error) throw traducirError(error, 'buscar lectores')
+  return (data ?? []).map((fila) => ({ id: fila.id_usuario, apodo: fila.apodo }))
+}
+
+export async function registrarPrestamo({ idEjemplar, idLector, fechaDevolucionEstimada }) {
+  if (!idEjemplar) throw new BibliotecasError('Elegí un ejemplar disponible.')
+  if (!idLector) throw new BibliotecasError('Elegí el lector.')
+  if (!fechaDevolucionEstimada) throw new BibliotecasError('Indicá la fecha de devolución.')
+
+  const { data, error } = await supabase.rpc('fn_registrar_prestamo', {
+    p_id_ejemplar: idEjemplar,
+    p_id_lector: idLector,
+    p_fecha_devolucion_estimada: fechaDevolucionEstimada,
+  })
+  if (error) throw traducirError(error, 'registrar el préstamo')
+  return data
+}
+
+export async function registrarDevolucion(idPrestamo) {
+  const { error } = await supabase.rpc('fn_registrar_devolucion', { p_id_prestamo: idPrestamo })
+  if (error) throw traducirError(error, 'registrar la devolución')
+}
+
+// ------------------------------------------------------------------
+// CU10 — Mis préstamos (vista del lector)
+// ------------------------------------------------------------------
+
+export async function listarMisPrestamos() {
+  const idLector = await idUsuarioActual()
+  const { data, error } = await supabase
+    .from('prestamo')
+    .select(CAMPOS_PRESTAMO)
+    .eq('id_lector', idLector)
+    .order('fecha_prestamo', { ascending: false })
+
+  if (error) throw traducirError(error, 'cargar tus préstamos')
+  return (data ?? []).map(normalizarPrestamo)
+}
+
+// ------------------------------------------------------------------
+// CU11 — Analíticas
+// ------------------------------------------------------------------
+
+/**
+ * Métricas de la biblioteca calculadas en el momento a partir de sus
+ * ejemplares y préstamos. `desde` acota los préstamos del período (YYYY-MM-DD).
+ */
+export async function calcularMetricasBiblioteca({ desde }) {
+  const [ejemplares, prestamos] = await Promise.all([
+    listarEjemplaresPropios(),
+    listarPrestamosBiblioteca(),
+  ])
+
+  const hoy = fechaISO()
+  const delPeriodo = prestamos.filter((p) => !desde || p.fechaPrestamo.slice(0, 10) >= desde)
+
+  const ejemplaresPorEstado = { disponible: 0, prestado: 0, en_reparacion: 0 }
+  for (const ejemplar of ejemplares) {
+    ejemplaresPorEstado[ejemplar.estado] = (ejemplaresPorEstado[ejemplar.estado] ?? 0) + 1
+  }
+
+  const abiertos = prestamos.filter((p) => estadoEfectivo(p, hoy) !== ESTADO_PRESTAMO.DEVUELTO)
+  const atrasados = abiertos.filter((p) => estadoEfectivo(p, hoy) === ESTADO_PRESTAMO.ATRASADO)
+
+  const devueltosPeriodo = delPeriodo.filter((p) => p.estado === ESTADO_PRESTAMO.DEVUELTO)
+  const devueltosATiempo = devueltosPeriodo.filter(
+    (p) => p.fechaDevolucionReal && p.fechaDevolucionReal <= p.fechaDevolucionEstimada,
+  )
+
+  const conteoPorLibro = new Map()
+  for (const prestamo of delPeriodo) {
+    const libro = prestamo.ejemplar?.libro
+    if (!libro?.id) continue
+    const entrada = conteoPorLibro.get(libro.id) ?? { ...libro, cantidad: 0 }
+    entrada.cantidad += 1
+    conteoPorLibro.set(libro.id, entrada)
+  }
+  const librosMasPrestados = [...conteoPorLibro.values()]
+    .sort((a, b) => b.cantidad - a.cantidad || a.titulo.localeCompare(b.titulo))
+    .slice(0, 5)
+
+  const lectoresDistintos = new Set(delPeriodo.map((p) => p.lector?.id).filter(Boolean)).size
+
+  return {
+    totalEjemplares: ejemplares.length,
+    ejemplaresPorEstado,
+    prestamosPeriodo: delPeriodo.length,
+    prestamosAbiertos: abiertos.length,
+    prestamosAtrasados: atrasados.length,
+    devueltosPeriodo: devueltosPeriodo.length,
+    porcentajeATiempo: devueltosPeriodo.length
+      ? Math.round((devueltosATiempo.length / devueltosPeriodo.length) * 100)
+      : null,
+    lectoresDistintos,
+    librosMasPrestados,
+  }
+}
+
+/**
+ * Valores ya calculados en metrica_institucion (los carga el servidor por
+ * período). Para la editorial es la única fuente; para la biblioteca complementa.
+ */
+export async function listarMetricasGuardadas() {
+  const idUsuario = await idUsuarioActual()
+  const { data, error } = await supabase
+    .from('metrica_institucion')
+    .select('id_metrica_institucion, periodo, valor, fecha_calculo, metrica ( nombre, descripcion, unidad )')
+    .eq('id_usuario', idUsuario)
+    .order('periodo', { ascending: false })
+    .limit(50)
+
+  if (error) throw traducirError(error, 'cargar las métricas')
+  return (data ?? []).map((fila) => {
+    const metrica = unoSolo(fila.metrica)
+    return {
+      id: fila.id_metrica_institucion,
+      periodo: fila.periodo,
+      valor: fila.valor,
+      fechaCalculo: fila.fecha_calculo,
+      nombre: metrica?.nombre,
+      descripcion: metrica?.descripcion,
+      unidad: metrica?.unidad,
+    }
+  })
+}
+
+/** Obras que recomienda la editorial logueada, con su calificación promedio. */
+export async function listarRecomendadasEditorial() {
+  const idEditorial = await idUsuarioActual()
+  const { data, error } = await supabase
+    .from('editorial_obra_recomendada')
+    .select('id_obra, obra ( titulo, promedio_calificacion )')
+    .eq('id_editorial', idEditorial)
+    .order('orden')
+
+  if (error) throw traducirError(error, 'cargar las obras recomendadas')
+  return (data ?? []).map((fila) => {
+    const obra = unoSolo(fila.obra)
+    return {
+      id: fila.id_obra,
+      titulo: obra?.titulo ?? 'Obra no visible',
+      promedio: obra?.promedio_calificacion != null ? Number(obra.promedio_calificacion) : null,
+    }
+  })
+}
+
+// ------------------------------------------------------------------
+// CU16 — Solicitudes de rol (administrador)
+// ------------------------------------------------------------------
+
+export async function listarSolicitudesRol(estado = null) {
+  const { data, error } = await supabase.rpc('fn_listar_solicitudes_rol', { p_estado: estado })
+  if (error) throw traducirError(error, 'cargar las solicitudes')
+  return (data ?? []).map((fila) => ({
+    id: fila.id_solicitud,
+    idUsuario: fila.id_usuario,
+    tipoRol: fila.tipo_rol,
+    estado: fila.estado,
+    fechaSolicitud: fila.fecha_solicitud,
+    fechaResolucion: fila.fecha_resolucion,
+    email: fila.email,
+    telefono: fila.telefono,
+    nombre: fila.nombre,
+    razonSocial: fila.razon_social,
+    cuit: fila.cuit,
+    direccion: fila.direccion,
+    sitioWeb: fila.sitio_web,
+    documentos: fila.documentos ?? [],
+  }))
+}
+
+export async function resolverSolicitudRol(idSolicitud, aprobar) {
+  const { error } = await supabase.rpc('fn_resolver_solicitud_rol', {
+    p_id_solicitud: idSolicitud,
+    p_aprobar: aprobar,
+  })
+  if (error) throw traducirError(error, 'resolver la solicitud')
+}
+
+/** Enlace temporal (5 minutos) para abrir un PDF privado de la solicitud. */
+export async function obtenerEnlaceDocumento(ruta) {
+  const { data, error } = await supabase.storage.from(BUCKET_DOCUMENTOS).createSignedUrl(ruta, 300)
+  if (error) throw traducirError(error, 'abrir el documento')
+  return data.signedUrl
+}

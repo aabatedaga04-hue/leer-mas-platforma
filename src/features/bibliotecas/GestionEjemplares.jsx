@@ -1,0 +1,295 @@
+/**
+ * CU08 — Registrar Ejemplar (actor: Biblioteca).
+ *
+ * La biblioteca da de alta copias físicas de libros ya catalogados, y desde la
+ * misma pantalla consulta su inventario y corrige ubicación o estado.
+ * El estado "prestado" no se elige a mano: lo ponen préstamo y devolución (CU09).
+ */
+
+import { useCallback, useMemo, useState } from 'react'
+import { Library, Loader2, Pencil, Save, X } from 'lucide-react'
+
+import {
+  ESTADO_EJEMPLAR,
+  ETIQUETA_ESTADO_EJEMPLAR,
+  actualizarEjemplar,
+  buscarLibrosCatalogados,
+  listarEjemplaresPropios,
+  registrarEjemplar,
+} from './bibliotecasApi'
+import {
+  Aviso,
+  CLASES_BOTON,
+  CLASES_BOTON_PRIMARIO,
+  CLASES_CAMPO,
+  CLASES_FOCO,
+  Cargando,
+  Encabezado,
+  EstadoBadge,
+  Portada,
+  SelectorBusqueda,
+  Tarjeta,
+  Vacio,
+} from './piezasBibliotecas'
+import { useCargaDatos } from './useCargaDatos'
+
+function OpcionLibro(libro) {
+  return (
+    <span className="flex items-center gap-3">
+      <Portada url={libro.portadaUrl} titulo={libro.titulo} />
+      <span className="min-w-0">
+        <span className="block truncate font-medium">{libro.titulo}</span>
+        {libro.autor && <span className="block truncate text-xs text-slate-400">{libro.autor}</span>}
+      </span>
+    </span>
+  )
+}
+
+function FormularioAlta({ onRegistrado }) {
+  const [libro, setLibro] = useState(null)
+  const [codigo, setCodigo] = useState('')
+  const [ubicacion, setUbicacion] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  const [exito, setExito] = useState(null)
+  const [error, setError] = useState(null)
+
+  const enviar = async (evento) => {
+    evento.preventDefault()
+    setGuardando(true)
+    setExito(null)
+    setError(null)
+    try {
+      await registrarEjemplar({ idLibro: libro?.id, codigoInterno: codigo, ubicacion })
+      setExito(`Ejemplar ${codigo.trim()} de "${libro.titulo}" registrado.`)
+      setCodigo('')
+      setUbicacion('')
+      setLibro(null)
+      onRegistrado()
+    } catch (fallo) {
+      setError(fallo.message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  return (
+    <Tarjeta titulo="Registrar un ejemplar">
+      <form onSubmit={enviar} className="space-y-4">
+        <SelectorBusqueda
+          id="ejemplar-libro"
+          etiqueta="Libro del catálogo"
+          placeholder="Buscá por título (mínimo 2 letras)"
+          buscar={buscarLibrosCatalogados}
+          renderOpcion={OpcionLibro}
+          seleccionado={libro}
+          onSeleccionar={setLibro}
+        />
+        <p className="text-xs text-slate-500">
+          ¿No aparece? Buscalo en el Catálogo y tocá «Agregar» para incorporarlo.
+        </p>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="ejemplar-codigo" className="mb-1 block text-xs text-slate-500">
+              Código interno *
+            </label>
+            <input
+              id="ejemplar-codigo"
+              value={codigo}
+              onChange={(evento) => setCodigo(evento.target.value)}
+              required
+              maxLength={50}
+              placeholder="Ej.: BIB-000123"
+              className={CLASES_CAMPO}
+            />
+          </div>
+          <div>
+            <label htmlFor="ejemplar-ubicacion" className="mb-1 block text-xs text-slate-500">
+              Ubicación (opcional)
+            </label>
+            <input
+              id="ejemplar-ubicacion"
+              value={ubicacion}
+              onChange={(evento) => setUbicacion(evento.target.value)}
+              maxLength={150}
+              placeholder="Ej.: Estante 4, sala B"
+              className={CLASES_CAMPO}
+            />
+          </div>
+        </div>
+
+        <button type="submit" disabled={guardando || !libro} className={CLASES_BOTON_PRIMARIO}>
+          {guardando ? (
+            <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+          ) : (
+            <Library aria-hidden="true" className="size-4" />
+          )}
+          Registrar ejemplar
+        </button>
+        <Aviso exito={exito} error={error} />
+      </form>
+    </Tarjeta>
+  )
+}
+
+function FilaEjemplar({ ejemplar, onGuardado }) {
+  const [editando, setEditando] = useState(false)
+  const [ubicacion, setUbicacion] = useState(ejemplar.ubicacion ?? '')
+  const [estado, setEstado] = useState(ejemplar.estado)
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState(null)
+  const prestado = ejemplar.estado === ESTADO_EJEMPLAR.PRESTADO
+
+  const guardar = async () => {
+    setGuardando(true)
+    setError(null)
+    try {
+      await actualizarEjemplar(ejemplar.id, { ubicacion, estado })
+      setEditando(false)
+      onGuardado()
+    } catch (fallo) {
+      setError(fallo.message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  return (
+    <li className="py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Portada url={ejemplar.libro.portadaUrl} titulo={ejemplar.libro.titulo} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-slate-100">{ejemplar.libro.titulo}</p>
+          <p className="text-xs text-slate-400">
+            Código <span className="font-mono text-slate-300">{ejemplar.codigoInterno}</span>
+            {!editando && ejemplar.ubicacion && <> · {ejemplar.ubicacion}</>}
+          </p>
+        </div>
+
+        {editando ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              aria-label="Ubicación"
+              value={ubicacion}
+              onChange={(evento) => setUbicacion(evento.target.value)}
+              maxLength={150}
+              placeholder="Ubicación"
+              className={`${CLASES_CAMPO} w-44`}
+            />
+            <select
+              aria-label="Estado"
+              value={estado}
+              onChange={(evento) => setEstado(evento.target.value)}
+              className={`${CLASES_CAMPO} w-40`}
+            >
+              <option value={ESTADO_EJEMPLAR.DISPONIBLE}>{ETIQUETA_ESTADO_EJEMPLAR.disponible}</option>
+              <option value={ESTADO_EJEMPLAR.EN_REPARACION}>{ETIQUETA_ESTADO_EJEMPLAR.en_reparacion}</option>
+            </select>
+            <button type="button" onClick={guardar} disabled={guardando} className={CLASES_BOTON}>
+              {guardando ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <Save aria-hidden="true" className="size-4" />}
+              Guardar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditando(false)
+                setUbicacion(ejemplar.ubicacion ?? '')
+                setEstado(ejemplar.estado)
+                setError(null)
+              }}
+              aria-label="Cancelar edición"
+              className={`rounded-full p-2 text-slate-400 hover:text-white cursor-pointer ${CLASES_FOCO}`}
+            >
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <EstadoBadge estado={ejemplar.estado} />
+            <button
+              type="button"
+              onClick={() => setEditando(true)}
+              disabled={prestado}
+              title={prestado ? 'Registrá la devolución para poder editarlo' : 'Editar'}
+              className={CLASES_BOTON}
+            >
+              <Pencil aria-hidden="true" className="size-4" />
+              Editar
+            </button>
+          </div>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-red-300">{error}</p>}
+    </li>
+  )
+}
+
+export default function GestionEjemplares() {
+  const cargar = useCallback(() => listarEjemplaresPropios(), [])
+  const { datos: ejemplares, cargando, error, recargar } = useCargaDatos(cargar)
+  const [filtroTexto, setFiltroTexto] = useState('')
+  const [filtroEstado, setFiltroEstado] = useState('')
+
+  const visibles = useMemo(() => {
+    const texto = filtroTexto.trim().toLowerCase()
+    return (ejemplares ?? []).filter(
+      (ejemplar) =>
+        (!filtroEstado || ejemplar.estado === filtroEstado) &&
+        (!texto ||
+          ejemplar.libro.titulo.toLowerCase().includes(texto) ||
+          ejemplar.codigoInterno.toLowerCase().includes(texto)),
+    )
+  }, [ejemplares, filtroTexto, filtroEstado])
+
+  return (
+    <div className="space-y-6">
+      <Encabezado
+        etiqueta="Bibliotecas · CU08"
+        titulo="Ejemplares"
+        descripcion="Registrá las copias físicas de tu biblioteca y mantené al día su ubicación y estado."
+      />
+
+      <FormularioAlta onRegistrado={recargar} />
+
+      <Tarjeta titulo={`Inventario${ejemplares ? ` (${ejemplares.length})` : ''}`}>
+        <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+          <input
+            aria-label="Filtrar por título o código"
+            value={filtroTexto}
+            onChange={(evento) => setFiltroTexto(evento.target.value)}
+            placeholder="Filtrar por título o código"
+            className={CLASES_CAMPO}
+          />
+          <select
+            aria-label="Filtrar por estado"
+            value={filtroEstado}
+            onChange={(evento) => setFiltroEstado(evento.target.value)}
+            className={CLASES_CAMPO}
+          >
+            <option value="">Todos los estados</option>
+            {Object.entries(ETIQUETA_ESTADO_EJEMPLAR).map(([valor, etiqueta]) => (
+              <option key={valor} value={valor}>
+                {etiqueta}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {cargando && <Cargando texto="Cargando ejemplares…" />}
+        {error && <Aviso error={error} />}
+        {!cargando && !error && visibles.length === 0 && (
+          <Vacio>
+            {ejemplares?.length ? 'Ningún ejemplar coincide con el filtro.' : 'Todavía no registraste ejemplares.'}
+          </Vacio>
+        )}
+        {!cargando && !error && visibles.length > 0 && (
+          <ul className="divide-y divide-slate-800">
+            {visibles.map((ejemplar) => (
+              <FilaEjemplar key={`${ejemplar.id}-${ejemplar.estado}-${ejemplar.ubicacion}`} ejemplar={ejemplar} onGuardado={recargar} />
+            ))}
+          </ul>
+        )}
+      </Tarjeta>
+    </div>
+  )
+}

@@ -12,7 +12,11 @@ import AuthModal from './features/usuarios/AuthModal'
 import CatalogoBuscador from './features/contenido/CatalogoBuscador'
 import FichaObra from './features/contenido/FichaObra'
 import MisListas from './features/contenido/MisListas'
+import DashboardMetricas from './features/bibliotecas/DashboardMetricas'
+import GestionEjemplares from './features/bibliotecas/GestionEjemplares'
 import GestionPrestamos from './features/bibliotecas/GestionPrestamos'
+import MisPrestamos from './features/bibliotecas/MisPrestamos'
+import SolicitudesRol from './features/bibliotecas/SolicitudesRol'
 import { AuthProvider } from './features/usuarios/AuthProvider'
 import { ControlesSesion, DesviarCuentaPendiente } from './features/usuarios/ControlesSesion'
 import DocumentoLegalMvp from './features/usuarios/DocumentoLegalMvp'
@@ -84,9 +88,33 @@ function AppContent() {
               </NavLink>
             )}
 
+            {/* Módulo Bibliotecas: cada rol ve solo sus pantallas (CU08–CU11, CU16). */}
             {estaActivo && perfil?.tipo_usuario === 'biblioteca' && (
-              <NavLink to="/gestion-prestamos" className={clasesNav}>
-                Gestión Préstamos
+              <>
+                <NavLink to="/ejemplares" className={clasesNav}>
+                  Ejemplares
+                </NavLink>
+                <NavLink to="/gestion-prestamos" className={clasesNav}>
+                  Préstamos
+                </NavLink>
+              </>
+            )}
+
+            {estaActivo && perfil?.tipo_usuario === 'lector_escritor' && (
+              <NavLink to="/mis-prestamos" className={clasesNav}>
+                Mis préstamos
+              </NavLink>
+            )}
+
+            {estaActivo && ['biblioteca', 'editorial'].includes(perfil?.tipo_usuario) && (
+              <NavLink to="/analiticas" className={clasesNav}>
+                Analíticas
+              </NavLink>
+            )}
+
+            {estaActivo && perfil?.tipo_usuario === 'administrador' && (
+              <NavLink to="/solicitudes-rol" className={clasesNav}>
+                Solicitudes
               </NavLink>
             )}
           </nav>
@@ -124,6 +152,38 @@ function AppContent() {
               element={
                 <RutaProtegida roles={['biblioteca']}>
                   <GestionPrestamos />
+                </RutaProtegida>
+              }
+            />
+            <Route
+              path="/ejemplares"
+              element={
+                <RutaProtegida roles={['biblioteca']}>
+                  <GestionEjemplares />
+                </RutaProtegida>
+              }
+            />
+            <Route
+              path="/mis-prestamos"
+              element={
+                <RutaProtegida roles={['lector_escritor']}>
+                  <MisPrestamos />
+                </RutaProtegida>
+              }
+            />
+            <Route
+              path="/analiticas"
+              element={
+                <RutaProtegida roles={['biblioteca', 'editorial']}>
+                  <DashboardMetricas />
+                </RutaProtegida>
+              }
+            />
+            <Route
+              path="/solicitudes-rol"
+              element={
+                <RutaProtegida roles={['administrador']}>
+                  <SolicitudesRol />
                 </RutaProtegida>
               }
             />
