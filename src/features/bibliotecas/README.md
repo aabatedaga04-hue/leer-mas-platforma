@@ -2,10 +2,10 @@
 
 | CU | Pantalla | Ruta | Rol |
 |---|---|---|---|
-| 08 Registrar Ejemplar | `GestionEjemplares.jsx` | `/ejemplares` | biblioteca |
+| 08 Gestionar ejemplares | `GestionEjemplares.jsx` | `/ejemplares` | biblioteca |
 | 09 Préstamo y devolución | `GestionPrestamos.jsx` | `/gestion-prestamos` | biblioteca |
 | 10 Consultar préstamos | `MisPrestamos.jsx` | `/mis-prestamos` | lector_escritor |
-| 11 Analíticas | `DashboardMetricas.jsx` | `/analiticas` | biblioteca, editorial |
+| 11 Métricas | `DashboardMetricas.jsx` | `/metricas` | biblioteca, editorial |
 | 16 Solicitudes de rol | `SolicitudesRol.jsx` | `/solicitudes-rol` | administrador |
 
 - `bibliotecasApi.js`: todas las consultas a Supabase del módulo.
@@ -16,10 +16,15 @@
 
 Correr `database/bibliotecas_cu08_cu16.sql` en el SQL Editor de Supabase,
 después de los scripts de CU01 (`cu01_autenticacion_registro.sql` y
-`cu01_politicas_transversales.sql`). Agrega:
+`cu01_politicas_transversales.sql`). Se puede volver a correr sin problema.
+Agrega:
 
-- `fn_registrar_prestamo` y `fn_registrar_devolucion`: cambian préstamo y
-  ejemplar en la misma transacción.
+- Estados de ejemplar `deteriorado` y `baja` (baja = eliminación lógica).
+- Tabla `sancion`: días de suspensión por devolver tarde.
+- `fn_registrar_prestamo`: valida lector activo, sin sanción vigente ni
+  préstamos vencidos, y ejemplar disponible; cambia préstamo y ejemplar juntos.
+- `fn_registrar_devolucion`: cierra el préstamo y, si hubo atraso, crea la
+  sanción (1 día de suspensión por cada día de mora).
 - `fn_listar_solicitudes_rol` y `fn_resolver_solicitud_rol`: bandeja del
   administrador. Al aprobar, el trigger existente activa la cuenta.
 
@@ -27,6 +32,10 @@ después de los scripts de CU01 (`cu01_autenticacion_registro.sql` y
 
 - "Atrasado" no se guarda: se calcula al leer (activo + fecha vencida).
 - Un ejemplar pasa a "prestado" solo mediante un préstamo; desde Ejemplares
-  se puede alternar entre "disponible" y "en reparación".
+  se elige entre disponible, en reparación y deteriorado, o se da de baja.
+- Un ejemplar dado de baja desaparece del inventario y del catálogo, pero
+  sigue en el historial de los préstamos que tuvo.
+- La sanción se calcula como 1 día por día de mora (constante
+  `DIAS_POR_DIA_MORA` en el SQL, fácil de cambiar).
 - Las métricas de la biblioteca se calculan en el momento; las de
   `metrica_institucion` se muestran si el servidor las cargó.

@@ -1,6 +1,8 @@
 /**
- * CU11 — Consultar Analíticas (actores: Biblioteca y Editorial).
+ * CU11 — Consultar Métricas (actores: Biblioteca y Editorial).
  *
+ * El usuario entra a la sección "Métricas" y ve un panel según su tipo de
+ * institución. Si todavía no hay datos: "No hay información disponible" (1.a).
  * Biblioteca: indicadores calculados en el momento sobre sus ejemplares y
  * préstamos, para el período elegido.
  * Editorial: calificación de las obras que recomienda y las métricas que el
@@ -60,6 +62,18 @@ const COLOR_ESTADO = {
   disponible: 'bg-(--color-brand-mint)',
   prestado: 'bg-(--color-brand-sand)',
   en_reparacion: 'bg-slate-500',
+  deteriorado: 'bg-orange-400',
+}
+
+function SinInformacion({ detalle }) {
+  return (
+    <Tarjeta>
+      <div className="py-8 text-center">
+        <p className="font-semibold text-slate-200">No hay información disponible.</p>
+        <p className="mt-1 text-sm text-slate-500">{detalle}</p>
+      </div>
+    </Tarjeta>
+  )
 }
 
 /** Muestra un valor JSONB de metrica_institucion de forma legible. */
@@ -126,7 +140,11 @@ function PanelBiblioteca() {
       {cargando && <Cargando texto="Calculando métricas…" />}
       {error && <Aviso error={error} />}
 
-      {!cargando && !error && m && (
+      {!cargando && !error && m?.sinDatos && (
+        <SinInformacion detalle="Las métricas aparecen cuando registres ejemplares y préstamos." />
+      )}
+
+      {!cargando && !error && m && !m.sinDatos && (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Indicador titulo="Préstamos del período" valor={m.prestamosPeriodo} detalle={`${m.lectoresDistintos} lectores distintos`} />
@@ -203,7 +221,10 @@ function PanelEditorial() {
     <>
       {cargando && <Cargando />}
       {error && <Aviso error={error} />}
-      {!cargando && !error && (
+      {!cargando && !error && !obras?.length && (
+        <SinInformacion detalle="Las métricas aparecen cuando recomiendes obras desde su ficha." />
+      )}
+      {!cargando && !error && obras?.length > 0 && (
         <>
           <div className="grid gap-4 sm:grid-cols-2">
             <Indicador titulo="Obras recomendadas" valor={obras?.length ?? 0} />
@@ -214,21 +235,17 @@ function PanelEditorial() {
             />
           </div>
           <Tarjeta titulo="Calificación por obra">
-            {!obras?.length ? (
-              <Vacio>Todavía no recomendaste obras. Podés hacerlo desde la ficha de cada obra.</Vacio>
-            ) : (
-              <div className="space-y-3">
-                {obras.map((obra) => (
-                  <Barra
-                    key={obra.id}
-                    etiqueta={obra.titulo}
-                    valor={obra.promedio ?? 0}
-                    maximo={5}
-                    color="bg-(--color-brand-secondary)"
-                  />
-                ))}
-              </div>
-            )}
+            <div className="space-y-3">
+              {obras.map((obra) => (
+                <Barra
+                  key={obra.id}
+                  etiqueta={obra.titulo}
+                  valor={obra.promedio ?? 0}
+                  maximo={5}
+                  color="bg-(--color-brand-secondary)"
+                />
+              ))}
+            </div>
           </Tarjeta>
         </>
       )}
@@ -244,7 +261,7 @@ export default function DashboardMetricas() {
     <div className="space-y-6">
       <Encabezado
         etiqueta={`${esEditorial ? 'Editorial' : 'Bibliotecas'} · CU11`}
-        titulo="Analíticas"
+        titulo="Métricas"
         descripcion={
           esEditorial
             ? 'Cómo califica la comunidad las obras que recomendás.'

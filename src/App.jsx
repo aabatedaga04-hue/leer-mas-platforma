@@ -107,8 +107,8 @@ function AppContent() {
             )}
 
             {estaActivo && ['biblioteca', 'editorial'].includes(perfil?.tipo_usuario) && (
-              <NavLink to="/analiticas" className={clasesNav}>
-                Analíticas
+              <NavLink to="/metricas" className={clasesNav}>
+                Métricas
               </NavLink>
             )}
 
@@ -172,7 +172,7 @@ function AppContent() {
               }
             />
             <Route
-              path="/analiticas"
+              path="/metricas"
               element={
                 <RutaProtegida roles={['biblioteca', 'editorial']}>
                   <DashboardMetricas />

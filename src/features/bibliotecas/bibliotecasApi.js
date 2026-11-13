@@ -1,10 +1,10 @@
 /**
  * Capa de acceso a datos del módulo Bibliotecas.
  *
- *   CU08 Registrar Ejemplar           -> tabla ejemplar
- *   CU09 Préstamo y devolución        -> fn_registrar_prestamo / fn_registrar_devolucion
+ *   CU08 Gestionar ejemplares         -> tabla ejemplar
+ *   CU09 Préstamos y devoluciones     -> fn_registrar_prestamo / fn_registrar_devolucion, sancion
  *   CU10 Consultar préstamos (lector) -> tabla prestamo
- *   CU11 Analíticas                   -> prestamo + ejemplar + metrica_institucion
+ *   CU11 Métricas                     -> prestamo + ejemplar + metrica_institucion
  *   CU16 Solicitudes de rol           -> fn_listar_solicitudes_rol / fn_resolver_solicitud_rol
  *
  * Las funciones SQL están en database/bibliotecas_cu08_cu16.sql. Los permisos
@@ -17,13 +17,24 @@ export const ESTADO_EJEMPLAR = {
   DISPONIBLE: 'disponible',
   PRESTADO: 'prestado',
   EN_REPARACION: 'en_reparacion',
+  DETERIORADO: 'deteriorado',
+  BAJA: 'baja',
 }
 
+/** Estados visibles en el inventario ("baja" es la eliminación lógica del CU08 1.b). */
 export const ETIQUETA_ESTADO_EJEMPLAR = {
   disponible: 'Disponible',
   prestado: 'Prestado',
   en_reparacion: 'En reparación',
+  deteriorado: 'Deteriorado',
 }
+
+/** Estados que la biblioteca puede elegir a mano; "prestado" lo ponen préstamo y devolución. */
+export const ESTADOS_ELEGIBLES = [
+  ESTADO_EJEMPLAR.DISPONIBLE,
+  ESTADO_EJEMPLAR.EN_REPARACION,
+  ESTADO_EJEMPLAR.DETERIORADO,
+]
 
 export const ESTADO_PRESTAMO = {
   ACTIVO: 'activo',
@@ -153,13 +164,14 @@ function normalizarEjemplar(fila) {
   }
 }
 
-/** Ejemplares de la biblioteca logueada, del más nuevo al más viejo. */
+/** Ejemplares de la biblioteca logueada (sin los dados de baja), del más nuevo al más viejo. */
 export async function listarEjemplaresPropios() {
   const idBiblioteca = await idUsuarioActual()
   const { data, error } = await supabase
     .from('ejemplar')
     .select(`id_ejemplar, codigo_interno, ubicacion, estado, libro ( ${CAMPOS_LIBRO} )`)
     .eq('id_biblioteca', idBiblioteca)
+    .neq('estado', ESTADO_EJEMPLAR.BAJA)
     .order('id_ejemplar', { ascending: false })
 
   if (error) throw traducirError(error, 'cargar los ejemplares')
@@ -191,16 +203,18 @@ export async function buscarLibrosCatalogados(texto) {
   }))
 }
 
-export async function registrarEjemplar({ idLibro, codigoInterno, ubicacion }) {
+export async function registrarEjemplar({ idLibro, codigoInterno, ubicacion, estado = ESTADO_EJEMPLAR.DISPONIBLE }) {
   const idBiblioteca = await idUsuarioActual()
   if (!idLibro) throw new BibliotecasError('Elegí un libro del catálogo.')
   if (!codigoInterno?.trim()) throw new BibliotecasError('El código interno es obligatorio.')
+  if (!ESTADOS_ELEGIBLES.includes(estado)) throw new BibliotecasError('Elegí un estado inicial válido.')
 
   const { error } = await supabase.from('ejemplar').insert({
     id_biblioteca: idBiblioteca,
     id_libro: idLibro,
     codigo_interno: codigoInterno.trim(),
     ubicacion: ubicacion?.trim() || null,
+    estado,
   })
   if (error) throw traducirError(error, 'registrar el ejemplar')
 }
@@ -210,7 +224,7 @@ export async function registrarEjemplar({ idLibro, codigoInterno, ubicacion }) {
  * préstamo y devolución, para que el estado no contradiga a la tabla prestamo.
  */
 export async function actualizarEjemplar(idEjemplar, { ubicacion, estado }) {
-  if (estado === ESTADO_EJEMPLAR.PRESTADO) {
+  if (!ESTADOS_ELEGIBLES.includes(estado)) {
     throw new BibliotecasError('Un ejemplar pasa a "prestado" solo al registrar un préstamo.')
   }
 
@@ -224,6 +238,24 @@ export async function actualizarEjemplar(idEjemplar, { ubicacion, estado }) {
   if (error) throw traducirError(error, 'actualizar el ejemplar')
   if (!data?.length) {
     throw new BibliotecasError('No se puede editar un ejemplar prestado. Registrá antes la devolución.')
+  }
+}
+
+/**
+ * CU08 1.b — Baja lógica: el ejemplar deja de aparecer en el inventario y en
+ * el catálogo público, pero sigue en el historial de préstamos.
+ */
+export async function darDeBajaEjemplar(idEjemplar) {
+  const { data, error } = await supabase
+    .from('ejemplar')
+    .update({ estado: ESTADO_EJEMPLAR.BAJA })
+    .eq('id_ejemplar', idEjemplar)
+    .neq('estado', ESTADO_EJEMPLAR.PRESTADO)
+    .select('id_ejemplar')
+
+  if (error) throw traducirError(error, 'dar de baja el ejemplar')
+  if (!data?.length) {
+    throw new BibliotecasError('No es posible eliminar un ejemplar que está prestado.')
   }
 }
 
@@ -307,9 +339,23 @@ export async function registrarPrestamo({ idEjemplar, idLector, fechaDevolucionE
   return data
 }
 
+/**
+ * Devuelve `{ diasMora, sancionHasta }`: si hubo atraso, la función SQL ya
+ * registró la sanción del lector (CU09 1.a.3.a).
+ */
 export async function registrarDevolucion(idPrestamo) {
-  const { error } = await supabase.rpc('fn_registrar_devolucion', { p_id_prestamo: idPrestamo })
+  const { data, error } = await supabase.rpc('fn_registrar_devolucion', { p_id_prestamo: idPrestamo })
   if (error) throw traducirError(error, 'registrar la devolución')
+  return { diasMora: data?.dias_mora ?? 0, sancionHasta: data?.sancion_hasta ?? null }
+}
+
+/** Texto para informar el resultado de una devolución. */
+export function describirDevolucion(titulo, { diasMora, sancionHasta }) {
+  if (!diasMora) return `Devolución registrada: "${titulo}" vuelve a estar disponible.`
+  return (
+    `Devolución registrada con ${diasMora} ${diasMora === 1 ? 'día' : 'días'} de atraso. ` +
+    `Se aplicó una sanción al lector hasta el ${formatearFecha(sancionHasta)}.`
+  )
 }
 
 // ------------------------------------------------------------------
@@ -328,8 +374,24 @@ export async function listarMisPrestamos() {
   return (data ?? []).map(normalizarPrestamo)
 }
 
+/** Sanción vigente del lector logueado (la que termina más tarde), o null. */
+export async function obtenerMiSancionVigente() {
+  const idLector = await idUsuarioActual()
+  const { data, error } = await supabase
+    .from('sancion')
+    .select('fecha_fin, dias_mora')
+    .eq('id_lector', idLector)
+    .gte('fecha_fin', fechaISO())
+    .order('fecha_fin', { ascending: false })
+    .limit(1)
+
+  if (error) throw traducirError(error, 'consultar tus sanciones')
+  const fila = data?.[0]
+  return fila ? { hasta: fila.fecha_fin, diasMora: fila.dias_mora } : null
+}
+
 // ------------------------------------------------------------------
-// CU11 — Analíticas
+// CU11 — Métricas
 // ------------------------------------------------------------------
 
 /**
@@ -345,7 +407,7 @@ export async function calcularMetricasBiblioteca({ desde }) {
   const hoy = fechaISO()
   const delPeriodo = prestamos.filter((p) => !desde || p.fechaPrestamo.slice(0, 10) >= desde)
 
-  const ejemplaresPorEstado = { disponible: 0, prestado: 0, en_reparacion: 0 }
+  const ejemplaresPorEstado = { disponible: 0, prestado: 0, en_reparacion: 0, deteriorado: 0 }
   for (const ejemplar of ejemplares) {
     ejemplaresPorEstado[ejemplar.estado] = (ejemplaresPorEstado[ejemplar.estado] ?? 0) + 1
   }
@@ -373,6 +435,7 @@ export async function calcularMetricasBiblioteca({ desde }) {
   const lectoresDistintos = new Set(delPeriodo.map((p) => p.lector?.id).filter(Boolean)).size
 
   return {
+    sinDatos: ejemplares.length === 0 && prestamos.length === 0,
     totalEjemplares: ejemplares.length,
     ejemplaresPorEstado,
     prestamosPeriodo: delPeriodo.length,

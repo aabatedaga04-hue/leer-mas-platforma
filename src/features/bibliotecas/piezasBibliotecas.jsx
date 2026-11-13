@@ -82,6 +82,8 @@ const COLORES_ESTADO = {
   prestado: 'border-(--color-brand-sand)/40 bg-(--color-brand-sand)/15 text-(--color-brand-sand)',
   pendiente: 'border-(--color-brand-sand)/40 bg-(--color-brand-sand)/15 text-(--color-brand-sand)',
   en_reparacion: 'border-slate-600 bg-slate-800 text-slate-300',
+  deteriorado: 'border-orange-800/60 bg-orange-950/50 text-orange-300',
+  baja: 'border-slate-700 bg-slate-900 text-slate-500',
   devuelto: 'border-slate-600 bg-slate-800 text-slate-300',
   atrasado: 'border-red-800/60 bg-red-950/50 text-red-300',
   rechazada: 'border-red-800/60 bg-red-950/50 text-red-300',
@@ -93,6 +95,7 @@ const ETIQUETAS = {
   pendiente: 'Pendiente',
   aprobada: 'Aprobada',
   rechazada: 'Rechazada',
+  baja: 'Dado de baja',
 }
 
 export function EstadoBadge({ estado }) {
