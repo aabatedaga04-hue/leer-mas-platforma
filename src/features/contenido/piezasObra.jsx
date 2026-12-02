@@ -6,6 +6,27 @@
 import { Star } from 'lucide-react'
 import { TIPO_OBRA } from './catalogoApi'
 
+const formatoFecha = new Intl.DateTimeFormat('es-AR', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+
+/** Fecha legible en castellano, o null si el valor no es una fecha. */
+export function formatearFecha(valor) {
+  if (!valor) return null
+
+  // La API externa suele dar solo el año ("1846") o año-mes ("1846-08").
+  // new Date() los completaría al 1 de enero, inventando una precisión que el
+  // dato no tiene, así que se muestran tal cual.
+  const texto = String(valor)
+  if (/^\d{4}$/.test(texto)) return texto
+  if (/^\d{4}-\d{2}$/.test(texto)) return texto
+
+  const fecha = new Date(texto)
+  return Number.isNaN(fecha.getTime()) ? null : formatoFecha.format(fecha)
+}
+
 /**
  * Calificación promedio. El detalle de estrellas es decorativo (aria-hidden):
  * el valor se anuncia una sola vez con un texto legible.

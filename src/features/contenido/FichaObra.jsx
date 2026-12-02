@@ -28,38 +28,18 @@ import {
   obtenerObraPorId,
   obtenerObrasRelacionadas,
   obtenerPerfilActual,
-  obtenerResenasDeObra,
   obraDesdeVolumen,
   registrarVisualizacion,
   resolverAnioPublicacion,
 } from './catalogoApi'
 import AccionesObra from './AccionesObra'
-import { Estrellas, EtiquetaTipo, PortadaObra } from './piezasObra'
+import ResenasObras from './ResenasObras'
+import { Estrellas, EtiquetaTipo, PortadaObra, formatearFecha } from './piezasObra'
 import { obtenerVolumenPorId } from '../../services/googleBooksApi'
 import { supabase } from '../../supabaseClient'
 
 const CLASES_FOCO =
   'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--color-brand-cream) focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950'
-
-const formatoFecha = new Intl.DateTimeFormat('es-AR', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-})
-
-function formatearFecha(valor) {
-  if (!valor) return null
-
-  // La API externa suele dar solo el año ("1846") o año-mes ("1846-08").
-  // new Date() los completaría al 1 de enero, inventando una precisión que el
-  // dato no tiene, así que se muestran tal cual.
-  const texto = String(valor)
-  if (/^\d{4}$/.test(texto)) return texto
-  if (/^\d{4}-\d{2}$/.test(texto)) return texto
-
-  const fecha = new Date(texto)
-  return Number.isNaN(fecha.getTime()) ? null : formatoFecha.format(fecha)
-}
 
 /**
  * Nombre del idioma en castellano. Intl.DisplayNames evita mantener un mapa
@@ -117,7 +97,6 @@ export default function FichaObra() {
 
   const [obra, setObra] = useState(null)
   const [complemento, setComplemento] = useState(null) // datos traídos de la API externa
-  const [resenas, setResenas] = useState([])
   const [disponibilidad, setDisponibilidad] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
@@ -162,7 +141,6 @@ export default function FichaObra() {
     setNoEncontrada(false)
     setComplemento(null)
     setDisponibilidad(null)
-    setResenas([])
     setRelacionadas([])
     setRedireccion(null)
 
@@ -227,10 +205,8 @@ export default function FichaObra() {
       // reporta, porque un fallo de metricas no es asunto del usuario.
       registrarVisualizacion(datosObra.id)
 
-      // Las reseñas son parte de la ficha pero no deben bloquear su render.
-      obtenerResenasDeObra(datosObra.id, { signal })
-        .then(setResenas)
-        .catch(() => setResenas([]))
+      // Las reseñas las carga ResenasObras por su cuenta, con sus propios
+      // estados de carga y error, sin bloquear el render de la ficha.
 
       obtenerObrasRelacionadas(datosObra, { signal })
         .then((datos) => !signal.aborted && setRelacionadas(datos))
@@ -259,6 +235,26 @@ export default function FichaObra() {
 
     return () => controlador.abort()
   }, [idObra, googleBooksId, volumenPrecargado, intento, refrescos])
+
+  // CU07 — ResenasObras avisa el promedio recalculado por el trigger después
+  // de cada alta, edición o baja, para que el encabezado de la ficha no quede
+  // desactualizado. No dispara una recarga de la ficha.
+  const actualizarPromedio = useCallback((promedio) => {
+    setObra((actual) => (actual ? { ...actual, promedioCalificacion: promedio } : actual))
+  }, [])
+
+  // CU07 sobre una obra no catalogada: ResenasObras pide catalogarla antes de
+  // insertar la reseña, y al terminar se pasa a la ficha real. replace por lo
+  // mismo que en incorporarAlCatalogo: la ficha externa ya no tiene sentido.
+  const catalogarParaResenar = useCallback(async () => {
+    if (!complemento) throw new Error('No hay datos de la obra para agregarla al catálogo.')
+    return catalogarLibro(complemento)
+  }, [complemento])
+
+  const irAObraResenada = useCallback(
+    (idNuevo, aviso) => navegar(`/obra/${idNuevo}`, { replace: true, state: { avisoResena: aviso } }),
+    [navegar],
+  )
 
   const incorporarAlCatalogo = useCallback(async () => {
     if (!complemento) return
@@ -525,59 +521,19 @@ export default function FichaObra() {
           )}
 
           {/* ---------- RESEÑAS ---------- */}
-          {/* Siempre presente, incluso vacía: forma parte de la ficha y hay que
-              decir que todavía no hay reseñas en vez de omitir la sección. */}
-          <section aria-labelledby="titulo-resenas">
-            <h2
-              id="titulo-resenas"
-              className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-500"
-            >
-              Reseñas de la comunidad
-              {resenas.length > 0 && (
-                <span className="ml-2 font-normal normal-case tracking-normal text-slate-600">
-                  ({resenas.length})
-                </span>
-              )}
-            </h2>
-
-            {resenas.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-800 px-4 py-6 text-center text-sm text-slate-500">
-                Todavía nadie reseñó esta obra. Sé la primera persona en calificarla.
-              </p>
-            ) : (
-              <ul className="divide-y divide-slate-800 border-t border-slate-800">
-                {resenas.map((resena) => (
-                  <li key={resena.id} className="py-4">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="text-sm font-medium text-slate-200">
-                        {resena.autor ?? 'Lector de la comunidad'}
-                      </span>
-                      <Estrellas valor={resena.calificacion} tamano={12} mostrarNumero={false} />
-                      <span className="sr-only">
-                        Calificó con {resena.calificacion} de 5 estrellas.
-                      </span>
-                      {formatearFecha(resena.fechaCreacion) && (
-                        <time
-                          dateTime={resena.fechaCreacion}
-                          className="text-xs text-slate-500"
-                        >
-                          {formatearFecha(resena.fechaCreacion)}
-                        </time>
-                      )}
-                      {resena.fechaEdicion && (
-                        <span className="text-xs text-slate-600">(editada)</span>
-                      )}
-                    </div>
-                    {resena.comentario && (
-                      <p className="mt-2 max-w-2xl leading-relaxed text-slate-400">
-                        {resena.comentario}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          {/* CU07. Siempre presente, incluso sin reseñas o en una obra no
+              catalogada (reseñarla la cataloga). El key lo remonta al cambiar
+              de obra, para no mezclar estado entre fichas. */}
+          <ResenasObras
+            key={obra.id ?? obra.googleBooksId}
+            obra={obra}
+            perfil={perfil}
+            haySesion={haySesion}
+            onPromedioCambiado={actualizarPromedio}
+            onCatalogar={estaCatalogada ? undefined : catalogarParaResenar}
+            onCatalogadaConResena={irAObraResenada}
+            avisoInicial={estaCatalogada ? (ubicacion.state?.avisoResena ?? '') : ''}
+          />
 
           {/* ---------- MÁS DEL AUTOR ---------- */}
           {/* Se arman con el catálogo y se completan con obras de afuera, así la
