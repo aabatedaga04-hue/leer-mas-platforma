@@ -655,41 +655,254 @@ export async function alternarFavorito(idObra, estaGuardada) {
   return true
 }
 
+export const RESENAS_POR_PAGINA = 20
+
 /**
- * CU04 — Reseñas visibles de una obra.
+ * CU04/CU07 — Una página de reseñas visibles de una obra, más recientes primero.
+ *
+ * Devuelve `{ resenas, total }`. `total` es la cantidad exacta de reseñas
+ * activas (count de PostgREST), no el largo de la página: con más reseñas que
+ * RESENAS_POR_PAGINA el contador tiene que seguir siendo correcto.
  *
  * La RLS de `resena` ya filtra a estado 'activa' (o las propias), pero lo
- * dejamos explícito para que la intención se lea en el código.
+ * dejamos explícito para que el total no cuente reseñas propias moderadas.
+ * id_resena desempata reseñas con la misma fecha, para que la paginación no
+ * repita ni saltee filas.
  */
-export async function obtenerResenasDeObra(idObra, { limite = 20, signal } = {}) {
+export async function obtenerResenasDeObra(
+  idObra,
+  { desde = 0, limite = RESENAS_POR_PAGINA, signal } = {},
+) {
   let consulta = supabase
     .from('resena')
     .select(
       'id_resena, id_usuario, calificacion, comentario, fecha_creacion, fecha_edicion, lector_escritor ( apodo )',
+      { count: 'exact' },
     )
     .eq('id_obra', idObra)
     .eq('estado', 'activa')
     .order('fecha_creacion', { ascending: false })
-    .limit(limite)
+    .order('id_resena', { ascending: false })
+    .range(desde, desde + limite - 1)
+
+  if (signal) consulta = consulta.abortSignal(signal)
+
+  const { data, count, error } = await consulta
+  if (error) {
+    if (fueCancelada(error, signal)) throw errorDeCancelacion()
+    throw traducirErrorSupabase(error, 'cargar las reseñas')
+  }
+
+  return { resenas: (data ?? []).map(normalizarResena), total: count ?? 0 }
+}
+
+/**
+ * Promedio actual de la obra, leído directo de `obra`. Lo mantiene el trigger
+ * trg_resena_promedio; se relee después de crear, editar o borrar una reseña.
+ */
+export async function obtenerPromedioObra(idObra, { signal } = {}) {
+  let consulta = supabase
+    .from('obra')
+    .select('promedio_calificacion')
+    .eq('id_obra', idObra)
+    .maybeSingle()
 
   if (signal) consulta = consulta.abortSignal(signal)
 
   const { data, error } = await consulta
   if (error) {
     if (fueCancelada(error, signal)) throw errorDeCancelacion()
-    throw traducirErrorSupabase(error, 'cargar las reseñas')
+    throw traducirErrorSupabase(error, 'cargar el promedio')
   }
+  return Number(data?.promedio_calificacion ?? 0)
+}
 
-  return (data ?? []).map((fila) => ({
+function normalizarResena(fila) {
+  return {
     id: fila.id_resena,
     idUsuario: fila.id_usuario,
     calificacion: fila.calificacion,
     comentario: fila.comentario,
     fechaCreacion: fila.fecha_creacion,
     fechaEdicion: fila.fecha_edicion,
-    // null para reseñas ajenas por la RLS de lector_escritor.
+    // La RLS de lector_escritor permite leer el apodo a cualquiera
+    // (lector_escritor_select_publico). Queda el fallback por si eso cambia.
     autor: unoSolo(fila.lector_escritor)?.apodo ?? null,
-  }))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// CU07 — Valorar y comentar una obra
+// ---------------------------------------------------------------------------
+
+/** Tope del comentario. Coincide con el CHECK resena_comentario_largo de la base. */
+export const LARGO_MAXIMO_COMENTARIO = 2000
+
+function normalizarResenaPropia(fila) {
+  if (!fila) return null
+  return {
+    id: fila.id_resena,
+    calificacion: fila.calificacion,
+    comentario: fila.comentario,
+    fechaCreacion: fila.fecha_creacion,
+    fechaEdicion: fila.fecha_edicion,
+    estado: fila.estado, // 'activa' | 'oculta' | 'reportada'
+  }
+}
+
+const CAMPOS_RESENA_PROPIA =
+  'id_resena, calificacion, comentario, fecha_creacion, fecha_edicion, estado'
+
+/**
+ * La reseña del usuario actual sobre una obra, en cualquier estado de
+ * moderación: la RLS (resena_select_publica) deja ver las propias aunque estén
+ * ocultas o reportadas. Devuelve null si no hay sesión o no reseñó la obra.
+ */
+export async function obtenerMiResena(idObra, { signal } = {}) {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) return null
+
+  let consulta = supabase
+    .from('resena')
+    .select(CAMPOS_RESENA_PROPIA)
+    .eq('id_obra', idObra)
+    .eq('id_usuario', user.id)
+    .maybeSingle()
+
+  if (signal) consulta = consulta.abortSignal(signal)
+
+  const { data, error } = await consulta
+  if (error) {
+    if (fueCancelada(error, signal)) throw errorDeCancelacion()
+    throw traducirErrorSupabase(error, 'cargar tu reseña')
+  }
+  return normalizarResenaPropia(data)
+}
+
+function traducirErrorResena(error, accion) {
+  // UNIQUE (id_usuario, id_obra): ya existe una reseña de este usuario.
+  if (error?.code === '23505') {
+    return new CatalogoError('Ya reseñaste esta obra. Podés editar tu reseña existente.', {
+      cause: error,
+    })
+  }
+  // CHECKs: resena_comentario_largo o calificacion entre 1 y 5.
+  if (error?.code === '23514') {
+    const porLargo = /comentario_largo/.test(error?.message ?? '')
+    return new CatalogoError(
+      porLargo
+        ? `El comentario no puede superar los ${LARGO_MAXIMO_COMENTARIO} caracteres.`
+        : 'La calificación tiene que estar entre 1 y 5 estrellas.',
+      { cause: error },
+    )
+  }
+  // FK a lector_escritor: solo ese rol puede reseñar.
+  if (error?.code === '23503') {
+    return new CatalogoError('Solo las cuentas de lector o escritor pueden reseñar obras.', {
+      cause: error,
+    })
+  }
+  // RLS: sesión de otro usuario, cuenta no activa, obra no publicada o escrito
+  // propio (resena_insert_propia), o reseña no activa (resena_update_propia).
+  if (error?.code === '42501') {
+    return new CatalogoError(
+      'No tenés permiso para hacer esto. Verificá que tu cuenta esté activa y que ' +
+        'la obra admita reseñas (no podés reseñar una obra propia ni una no publicada).',
+      { cause: error },
+    )
+  }
+  return traducirErrorSupabase(error, accion)
+}
+
+/**
+ * Crea la reseña del usuario actual o actualiza la existente.
+ *
+ * El promedio de la obra lo recalcula la base (trigger trg_resena_promedio,
+ * AFTER INSERT/UPDATE/DELETE), así que acá no se toca obra.
+ *
+ * Solo se envían calificación y comentario: son las únicas columnas con
+ * permiso de escritura para `authenticated` (más id_usuario e id_obra en el
+ * alta). Estado y fechas los pone la base: fecha_edicion la marca el trigger
+ * trg_resena_marca_edicion. Mandar cualquier otra columna da error de permisos.
+ */
+export async function guardarResena({ idObra, idResena = null, calificacion, comentario }) {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) throw new CatalogoError('Necesitás iniciar sesión para reseñar.')
+
+  const nota = Number(calificacion)
+  if (!Number.isInteger(nota) || nota < 1 || nota > 5) {
+    throw new CatalogoError('Elegí una calificación de 1 a 5 estrellas.')
+  }
+
+  // El comentario es opcional: vacío se guarda como null, no como ''.
+  const texto = (comentario ?? '').trim() || null
+  // La base también lo impone (CHECK); validarlo acá evita el viaje y da un mensaje claro.
+  if (texto && texto.length > LARGO_MAXIMO_COMENTARIO) {
+    throw new CatalogoError(
+      `El comentario no puede superar los ${LARGO_MAXIMO_COMENTARIO} caracteres.`,
+    )
+  }
+
+  if (idResena) {
+    const { data, error } = await supabase
+      .from('resena')
+      .update({ calificacion: nota, comentario: texto })
+      .eq('id_resena', idResena)
+      .eq('id_usuario', user.id)
+      .select(CAMPOS_RESENA_PROPIA)
+      .maybeSingle()
+
+    if (error) throw traducirErrorResena(error, 'actualizar tu reseña')
+    // Sin fila devuelta: la RLS filtró el UPDATE (no es tuya, cuenta inactiva o
+    // la reseña ya no está activa porque la moderaron).
+    if (!data) {
+      throw new CatalogoError(
+        'No se pudo actualizar la reseña. Puede que haya sido moderada o que tu cuenta no esté activa.',
+      )
+    }
+    return normalizarResenaPropia(data)
+  }
+
+  // La RLS de INSERT exige obra publicada y que no sea un escrito propio. El
+  // cliente igual oculta el formulario en esos casos para no ofrecer algo que falla.
+  const { data, error } = await supabase
+    .from('resena')
+    .insert({ id_usuario: user.id, id_obra: Number(idObra), calificacion: nota, comentario: texto })
+    .select(CAMPOS_RESENA_PROPIA)
+    .single()
+
+  if (error) throw traducirErrorResena(error, 'publicar tu reseña')
+  return normalizarResenaPropia(data)
+}
+
+/**
+ * Borra la reseña propia (política resena_delete_propia). El trigger del
+ * promedio recalcula la obra también en el DELETE.
+ */
+export async function eliminarResena(idResena) {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) throw new CatalogoError('Necesitás iniciar sesión para eliminar tu reseña.')
+
+  const { data, error } = await supabase
+    .from('resena')
+    .delete()
+    .eq('id_resena', idResena)
+    .eq('id_usuario', user.id)
+    .select('id_resena')
+
+  if (error) throw traducirErrorResena(error, 'eliminar tu reseña')
+  // Un DELETE filtrado por RLS no da error: devuelve 0 filas.
+  if (!data?.length) {
+    throw new CatalogoError(
+      'No se pudo eliminar la reseña. Verificá que tu cuenta esté activa.',
+    )
+  }
 }
 
 /**
