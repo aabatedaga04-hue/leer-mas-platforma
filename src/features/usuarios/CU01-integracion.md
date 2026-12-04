@@ -21,6 +21,16 @@ Acceso a Supabase recuperado y auditado el 4 de diciembre: 3 cuentas activas (le
 
 Para esta base se preparó `database/cu01_actualizacion_version_previa.sql`: aplica solo las diferencias necesarias en una transacción, conserva las reglas de CU07 y la función de CU02, y aborta si la huella de la función auditada cambió. Se probó la actualización desde la definición anterior y el rechazo de versiones distintas. No ejecutar los scripts de alta completos sobre esta instalación sin volver a comparar.
 
+### Registro del despliegue remoto — 4 de diciembre de 2026
+
+- Proyecto: `leer-mas-db` (`oggoveqjdwaqpufnyntd`), sesión de `francoipinciroli`.
+- Fuente: commit `53122f8a3f42f01c4b4011130fd525d5a2bf6a4b` de `feature/cu01-autenticacion-registro`.
+- Base: el operador ejecutó la actualización auditada desde SQL Editor y confirmó el resultado `CU01: comprobaciones estructurales y permisos correctos`. No se volvió a ejecutar el script de actualización.
+- Edge Function: `registro-institucional` publicada desde el editor del panel con los archivos `index.ts` y `handler.js`; Supabase confirmó `Successfully deployed edge function`. No se copiaron claves administrativas al código ni al frontend.
+- Configuración pendiente: el panel dejó activado `Verify JWT with legacy secret`; falta confirmar y aplicar su desactivación únicamente para esta función pública de registro, tal como indica `supabase/config.toml`.
+- Comprobación inicial sin crear cuentas ni documentos: `OPTIONS` desde `http://localhost:5173` devuelve 200 con ese origen CORS; `GET` sin sesión devuelve 401 del gateway mientras sigue activa la verificación anterior. Esta comprobación todavía no valida el handler sin sesión ni un registro completo.
+- Continúan pendientes la configuración de Auth/correos, las pruebas reales de la matriz y la revisión del equipo. El PR permanece en borrador y `main` no se modificó.
+
 ## Contratos de integración
 
 - `App.jsx` conecta la sesión y las rutas; se conserva el catálogo y la ficha del `main` actualizado. No se incluyen vistas, scripts ni datos ficticios de CU02.
@@ -87,4 +97,4 @@ Mantener o volver a detener registros y restaurar la versión previa de la Edge 
 - Pruebas locales de CU01: `npm test` (46), `npm run lint`, `npm run build`.
 - Prueba SQL: esquema base y catálogo de `main`, alta/transversales/cierre/verificación de CU01 en PGlite. Sin usuarios ni documentos reales.
 - Edge Function: handler probado con fallos de carga/RPC/limpieza y respuesta perdida tras COMMIT; `deno check` correcto.
-- Pendientes de cierre: despliegue de la actualización auditada, matriz remota y aprobación de compañeros. No hay un merge automático a `main`.
+- Pendientes de cierre: configuración pública de la Edge Function y de Auth, matriz remota y aprobación de compañeros. La actualización SQL ya fue confirmada por el operador y la función ya está publicada. No hay un merge automático a `main`.
