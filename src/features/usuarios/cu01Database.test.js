@@ -61,6 +61,19 @@ beforeEach(async () => { await db.exec('BEGIN') })
 afterEach(async () => { await db.exec('ROLLBACK; RESET ROLE') })
 after(async () => { await db.close() })
 
+test('actualizacion de version previa valida su huella y conserva cuentas existentes', async () => {
+  await alta(idLector)
+  await db.exec(await readFile(new URL('./fixtures/cu01-perfil-previo.sql', import.meta.url), 'utf8'))
+  const actualizacion = await readFile(new URL('../../../database/cu01_actualizacion_version_previa.sql', import.meta.url), 'utf8')
+  await db.exec(actualizacion.replace(/^\s*(BEGIN|COMMIT);\s*$/gm, ''))
+  assert.equal((await primera('SELECT count(*)::int AS total FROM usuario')).total, 1)
+})
+
+test('actualizacion se detiene si otro integrante cambio la funcion despues de auditarla', async () => {
+  const actualizacion = await readFile(new URL('../../../database/cu01_actualizacion_version_previa.sql', import.meta.url), 'utf8')
+  await assert.rejects(db.exec(actualizacion.replace(/^\s*(BEGIN|COMMIT);\s*$/gm, '')), /cambio desde la auditoria/)
+})
+
 test('alta personal crea perfil y alias; verificar correo activa solo al lector', async () => {
   await alta(idLector)
   assert.equal((await primera('SELECT estado FROM usuario')).estado, 'pendiente')

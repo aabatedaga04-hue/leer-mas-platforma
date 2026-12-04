@@ -15,9 +15,11 @@ La implementación de interfaz y estado de sesión pertenece a `src/features/usu
 
 ## Estado de verificación
 
-Preparación local validada el 4 de diciembre de 2026: 44 pruebas de CU01, lint, compilación, comprobación Deno de la Edge Function y auditoría npm sin vulnerabilidades. Las pruebas SQL ejecutan el esquema del equipo y los scripts de catálogo de `main` en PostgreSQL mediante PGlite. Los componentes de Auth/Storage del proveedor son fixtures: estos tests no sustituyen el correo real ni el gateway de Edge Functions.
+Preparación local validada el 4 de diciembre de 2026: 46 pruebas de CU01, lint, compilación, comprobación Deno de la Edge Function y auditoría npm sin vulnerabilidades. Las pruebas SQL ejecutan el esquema del equipo y los scripts de catálogo de `main` en PostgreSQL mediante PGlite. Los componentes de Auth/Storage del proveedor son fixtures: estos tests no sustituyen el correo real ni el gateway de Edge Functions.
 
-El navegador solicita nuevamente iniciar sesión con GitHub para acceder a Supabase. El estado de octubre no se considera evidencia actual de despliegue. No se aplicaron cambios remotos durante esta preparación. La rama está preparada para revisión, pero el PR debe mantenerse como borrador hasta completar la configuración y la matriz de pruebas reales de abajo.
+Acceso a Supabase recuperado y auditado el 4 de diciembre: 3 cuentas activas (lector, biblioteca y administrador), una solicitud, cero documentos y una reserva de CUIT. La base ya contiene una versión previa de CU01, la RPC básica de CU02 y reglas actualizadas de CU07. La RPC institucional atómica nueva aún no estaba aplicada. Se exportaron funciones/políticas/permisos y metadatos antes de actualizar, sin exportar contraseñas ni datos de los perfiles. El PR debe mantenerse como borrador hasta completar la configuración y la matriz de pruebas reales de abajo.
+
+Para esta base se preparó `database/cu01_actualizacion_version_previa.sql`: aplica solo las diferencias necesarias en una transacción, conserva las reglas de CU07 y la función de CU02, y aborta si la huella de la función auditada cambió. Se probó la actualización desde la definición anterior y el rechazo de versiones distintas. No ejecutar los scripts de alta completos sobre esta instalación sin volver a comparar.
 
 ## Contratos de integración
 
@@ -82,7 +84,7 @@ Mantener o volver a detener registros y restaurar la versión previa de la Edge 
 ## Evidencia de la preparación
 
 - Base de código: `main` incorporado hasta `ba0474f` y correcciones institucionales trasladadas desde CU02.
-- Pruebas locales de CU01: `npm test` (44), `npm run lint`, `npm run build`.
+- Pruebas locales de CU01: `npm test` (46), `npm run lint`, `npm run build`.
 - Prueba SQL: esquema base y catálogo de `main`, alta/transversales/cierre/verificación de CU01 en PGlite. Sin usuarios ni documentos reales.
 - Edge Function: handler probado con fallos de carga/RPC/limpieza y respuesta perdida tras COMMIT; `deno check` correcto.
-- Pendientes de cierre: sesión de Supabase, despliegue, matriz remota y aprobación de compañeros. No hay un merge automático a `main`.
+- Pendientes de cierre: despliegue de la actualización auditada, matriz remota y aprobación de compañeros. No hay un merge automático a `main`.
