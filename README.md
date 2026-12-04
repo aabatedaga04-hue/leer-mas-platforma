@@ -1,18 +1,78 @@
-# Proyecto LEER+
+# LEER+
 
-# React + Vite
+Plataforma web de la Fundación Literaria Comunitaria para descubrir obras, publicar escritos y conectar lectores-escritores, bibliotecas y editoriales.
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+## Requisitos
 
-Currently, two official plugins are available:
+- Node.js 24 LTS para usar el mismo entorno de desarrollo y pruebas que CI.
+- Un proyecto de Supabase con autenticación por correo habilitada.
+- Una clave de Google Books API para probar el catálogo externo.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Configuración local
 
-## React Compiler
+1. Instalar dependencias:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+   ```bash
+   npm install
+   ```
 
-## Expanding the Oxlint configuration
+2. Copiar `.env.example` como `.env.local` y completar:
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+   ```env
+   VITE_SUPABASE_URL=
+   VITE_SUPABASE_ANON_KEY=
+   VITE_GOOGLE_BOOKS_API_KEY=
+   ```
+
+   `.env.local` está excluido de Git y nunca debe subirse al repositorio.
+
+3. Iniciar el proyecto:
+
+   ```bash
+   npm run dev
+   ```
+
+## Base de datos
+
+- Proyecto nuevo: ejecutar `database/schema_LEER_supabase.sql` y después los tres scripts de CU01 indicados abajo. El esquema base se conserva igual al de `main` para evitar conflictos con otros módulos.
+- Proyecto con el esquema base ya creado: ejecutar `database/cu01_autenticacion_registro.sql`, `database/cu01_politicas_transversales.sql` y `database/cu01_cierre_seguridad.sql`, en ese orden y sin habilitar registros entre los pasos.
+- Ejecutar `database/cu01_verificar_despliegue.sql` al terminar. La guía de despliegue, contratos compartidos y pruebas reales está en `src/features/usuarios/CU01-integracion.md`.
+- `cu01_politicas_transversales.sql` limita las acciones de cuentas pendientes en tablas de Contenido y Bibliotecas. Requiere revisión de los responsables de esos módulos antes de integrarse a `main`.
+- `database/cu01_mejoras_registro.sql` es solo para una instalación donde ya se hubiera ejecutado una versión anterior del primer script de CU01; no se ejecuta después de la versión actual.
+- Los demás scripts de `database/` agregan funciones, vistas y datos del catálogo.
+
+Para el CU01, configurar en Supabase Auth:
+
+- Confirmación de correo habilitada.
+- URLs locales permitidas: `http://localhost:5173/**` y `http://127.0.0.1:5173/**`.
+- URLs de recuperación locales: `http://localhost:5173/restablecer-contrasena` y `http://127.0.0.1:5173/restablecer-contrasena`.
+- Contraseña mínima del servidor de al menos 8 caracteres. La aplicación además exige una mayúscula, una minúscula y un carácter especial.
+
+El registro consulta el catálogo público de CountriesNow para ofrecer países, prefijos telefónicos y localidades normalizadas. No requiere una clave adicional y muestra un error recuperable si el servicio no está disponible.
+
+El script crea el bucket privado `documentacion-institucional`. Cada Biblioteca o Editorial adjunta exactamente dos archivos PDF de hasta 10 MB al registrarse y luego verifica su correo para consultar la solicitud.
+
+### Registro institucional con documentos
+
+Bibliotecas y editoriales adjuntan los dos PDF en el mismo formulario de registro. La carga se procesa en una Edge Function para que la clave administrativa nunca quede expuesta en el navegador.
+
+Configurar el origen autorizado y desplegar la función:
+
+```bash
+npx supabase login
+npx supabase link --project-ref ID_DEL_PROYECTO
+npx supabase secrets set APP_ORIGIN=http://localhost:5173,http://127.0.0.1:5173
+npx supabase functions deploy registro-institucional
+```
+
+El identificador del proyecto se obtiene en el panel de Supabase; no es una clave secreta. Para un entorno publicado, agregar el dominio HTTPS real a `APP_ORIGIN` (separado por comas de los orígenes locales que se quieran conservar) y a las URL de redirección de Auth. La función utiliza las claves que Supabase incorpora automáticamente; no deben copiarse claves secretas a `.env.local`.
+
+## Verificación antes de publicar una rama
+
+```bash
+npm test
+npm run lint
+npm run build
+```
+
+El trabajo debe realizarse en ramas `feature/...` creadas desde un `main` actualizado. La integración a `main` se hace mediante Pull Request revisado por el equipo.

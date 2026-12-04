@@ -1,0 +1,101 @@
+# CU01 — Contrato de integración para el equipo
+
+La implementación de interfaz y estado de sesión pertenece a `src/features/usuarios/`. `src/App.jsx` conserva su función de orquestador: conecta el proveedor de sesión, agrega las rutas de CU01 y muestra la navegación según estado/rol. `src/main.jsx`, `src/supabaseClient.js` y `database/schema_LEER_supabase.sql` permanecen iguales a `main`.
+
+## Excepciones compartidas que requieren revisión
+
+- `database/cu01_autenticacion_registro.sql`: amplía el esquema base, agrega el alta desde Auth, documentos privados y funciones para el registro. Es obligatorio también para un proyecto nuevo, después del esquema base.
+- Las cuentas Biblioteca y Editorial representan exclusivamente a la institución. Biblioteca solicita nombre institucional, CUIT y dirección; Editorial solicita nombre de fantasía, razón social y CUIT. Ninguna solicita ni almacena nombre/apellido de una persona como identidad de la cuenta.
+- `database/cu01_politicas_transversales.sql`: limita cuentas pendientes en los módulos compartidos. En reseñas agrega restricciones con AND y conserva las reglas de CU07. Un trigger también protege las escrituras de la RPC de catalogación, que ejecuta con privilegios de servidor. Requiere revisión de Contenido y Bibliotecas.
+- `database/cu01_cierre_seguridad.sql`: cierra escrituras administrativas desde el navegador, agrega la RPC atómica institucional y valida resoluciones del CU16. Los tres scripts se aplican juntos, en orden, antes de permitir registros.
+- `database/cu01_verificar_despliegue.sql`: comprobaciones de solo lectura, ejecutadas también por los tests.
+- `supabase/functions/registro-institucional/`: la ubicación la exige el despliegue de Supabase Edge Functions. No usa el archivo `src/supabaseClient.js` ni expone credenciales administrativas al navegador.
+
+`database/cu01_mejoras_registro.sql` solo actualiza una instalación que ya recibió una versión anterior del primer script; no se ejecuta sobre la versión actual.
+
+## Estado de verificación
+
+Preparación local validada el 4 de diciembre de 2026: 46 pruebas de CU01, lint, compilación, comprobación Deno de la Edge Function y auditoría npm sin vulnerabilidades. Las pruebas SQL ejecutan el esquema del equipo y los scripts de catálogo de `main` en PostgreSQL mediante PGlite. Los componentes de Auth/Storage del proveedor son fixtures: estos tests no sustituyen el correo real ni el gateway de Edge Functions.
+
+Acceso a Supabase recuperado y auditado el 4 de diciembre: 3 cuentas activas (lector, biblioteca y administrador), una solicitud, cero documentos y una reserva de CUIT. La base ya contiene una versión previa de CU01, la RPC básica de CU02 y reglas actualizadas de CU07. La RPC institucional atómica nueva aún no estaba aplicada. Se exportaron funciones/políticas/permisos y metadatos antes de actualizar, sin exportar contraseñas ni datos de los perfiles. El PR debe mantenerse como borrador hasta completar la configuración y la matriz de pruebas reales de abajo.
+
+Para esta base se preparó `database/cu01_actualizacion_version_previa.sql`: aplica solo las diferencias necesarias en una transacción, conserva las reglas de CU07 y la función de CU02, y aborta si la huella de la función auditada cambió. Se probó la actualización desde la definición anterior y el rechazo de versiones distintas. No ejecutar los scripts de alta completos sobre esta instalación sin volver a comparar.
+
+### Registro del despliegue remoto — 4 de diciembre de 2026
+
+- Proyecto: `leer-mas-db` (`oggoveqjdwaqpufnyntd`), sesión de `francoipinciroli`.
+- Fuente: commit `53122f8a3f42f01c4b4011130fd525d5a2bf6a4b` de `feature/cu01-autenticacion-registro`.
+- Base: el operador ejecutó la actualización auditada desde SQL Editor y confirmó el resultado `CU01: comprobaciones estructurales y permisos correctos`. No se volvió a ejecutar el script de actualización.
+- Edge Function: `registro-institucional` publicada desde el editor del panel con los archivos `index.ts` y `handler.js`; Supabase confirmó `Successfully deployed edge function`. No se copiaron claves administrativas al código ni al frontend.
+- Configuración: con confirmación explícita del usuario, se desactivó `Verify JWT with legacy secret` únicamente en esta función pública de registro, tal como indica `supabase/config.toml`. El panel confirmó `Successfully updated edge function`. Los dos archivos cargados coinciden con los del commit indicado, comparados tras normalizar finales de línea.
+- Seis comprobaciones HTTP remotas aprobadas, sin credenciales ni creación de cuentas/documentos: `OPTIONS` local 200; método GET rechazado con 405; formulario sin datos 400; origen ajeno 403; JSON inválido 400 y correo inválido 400. CORS devuelve el origen local permitido y los errores del handler están en español. Se comprobaron `localhost:5173` y `127.0.0.1:5173`.
+- Estas comprobaciones validan el gateway y las primeras validaciones del handler; no sustituyen el registro completo con correo real, acceso a datos y carga de los dos PDF.
+- Continúan pendientes la configuración de Auth/correos, las pruebas reales de la matriz y la revisión del equipo. El PR permanece en borrador y `main` no se modificó.
+
+## Contratos de integración
+
+- `App.jsx` conecta la sesión y las rutas; se conserva el catálogo y la ficha del `main` actualizado. No se incluyen vistas, scripts ni datos ficticios de CU02.
+- Los datos institucionales no incluyen nombre/apellido de contacto. El alta acepta `lector_escritor`, `biblioteca` y `editorial`; nunca un administrador indicado por el cliente.
+- `usuario` es la fuente de rol/estado. Editar metadatos de Auth no cambia autorizaciones.
+- Una institución obtiene una sesión restringida después de verificar el correo, exclusivamente para consultar su solicitud. Las operaciones de negocio exigen estado activo en la base.
+- CU16 debe resolver `solicitud_rol.estado` mediante una cuenta administrativa activa. Solo puede actualizar estado y datos de resolución. La aprobación exige correo verificado y exactamente dos documentos; el trigger activa la institución y registra la notificación. No puede reabrir una solicitud resuelta modificando el estado.
+- Solo la Edge Function carga documentos. `fn_finalizar_registro_institucional(uuid,jsonb)` acepta únicamente `service_role`; guarda solicitud y documentos en una sola transacción. Los usuarios autenticados solo leen sus propios PDF; los administradores activos pueden revisarlos.
+- CU02 deberá usar su RPC para editar los campos autorizados. CU14/CU15 deberán otorgar puntos mediante operaciones de servidor. El cliente no recibe UPDATE libre sobre los subtipos.
+- La distinción de correo inexistente en el login es una decisión explícita de producto y permite consultar la existencia de una cuenta. Antes de publicar, el equipo debe revisar límites de uso y protección frente a abuso. La recuperación usa una respuesta genérica.
+- `signOut({ scope: 'global' })` después de recuperar contraseña revoca los refresh tokens. Un access token ya emitido puede seguir siendo válido hasta su expiración; no se promete revocación instantánea de JWT existentes.
+- Los textos legales siguen siendo `MVP-1`, provisorios para la entrega académica. Una publicación real requiere los textos aprobados por la FLC y una nueva versión de aceptación.
+
+Las excepciones de archivos compartidos para este PR son SQL incremental en `database/`, configuración/función de Supabase, README, manifiesto/lock de dependencias y `.github/workflows/cu01.yml`. El workflow usa Node 24, permisos de lectura y ninguna clave real. La actualización del lock corrige avisos de seguridad de dependencias ya utilizadas por el proyecto.
+
+## Modelo incremental de CU01
+
+Se conserva `schema_LEER_supabase.sql` sin cambios. Sobre el DER base se agregan:
+
+- `usuario`: nombre/apellido solo personales, teléfono, país/provincia/localidad y aceptación versionada de políticas.
+- `editorial.nombre_fantasia`: separado de razón social, inicializado desde ella para filas preexistentes.
+- `cuit_institucional`: reserva única del CUIT normalizado en ambos subtipos institucionales, relación 1:1 con `usuario`.
+- `documento_solicitud_rol`: exactamente dos registros por alta institucional completada, asociados a `solicitud_rol` y `usuario`, con ruta privada, nombre original, MIME y tamaño. El límite se valida en el servidor, bucket y transacción.
+
+Estas extensiones deben reflejarse en el DER de la entrega y ser revisadas junto al PR. La persistencia del perfil público de CU02 sigue fuera de este modelo.
+
+## Despliegue controlado
+
+1. Coordinar la ventana con el equipo y revisar los contratos de Contenido/Bibliotecas/CU16. Confirmar que la cuenta y el proyecto sean `francoipinciroli` y `oggoveqjdwaqpufnyntd` (`leer-mas-db`).
+2. Exportar esquema/datos actuales o verificar una restauración disponible. Consultar usuarios/perfiles existentes, duplicados de alias/CUIT y scripts de catálogo realmente aplicados. No ejecutar el esquema base de nuevo sobre una base ya creada.
+3. Detener registros durante la aplicación: Auth > Sign In / Providers > Allow new users to sign up. Conservar confirmación de correo habilitada. No registrar cuentas entre scripts.
+4. Aplicar desde SQL Editor los archivos actuales de esta rama, en este orden: `cu01_autenticacion_registro.sql`, `cu01_politicas_transversales.sql`, `cu01_cierre_seguridad.sql`. Cada archivo tiene su propia transacción: si falla uno, mantener detenido el registro, diagnosticar y corregir antes de seguir. No asumir rollback de archivos anteriores ya confirmados.
+5. Ejecutar `cu01_verificar_despliegue.sql`. Debe devolver el mensaje de comprobaciones correctas. Registrar fecha, operador y SHA del commit desplegado en este documento/PR; no registrar contraseñas ni claves.
+6. Auth > URL Configuration: Site URL local `http://localhost:5173`; agregar `http://localhost:5173/**` y `http://127.0.0.1:5173/**` para permitir verificación y recuperación. Para probar en otro puerto, agregar únicamente ese origen durante la prueba y retirarlo al terminar. Un despliegue publicado requiere su dominio HTTPS real.
+7. Auth > Email: mínimo 8 caracteres y política acordada de mayúscula, minúscula y especial. Si el panel agrupa requisitos e impone también un número, acordar el cambio antes de activarlo para mantener frontend/servidor coherentes. Mantener confirmación de correo y revisar el servicio de envío: el correo integrado puede limitar destinatarios/cuota; si no entrega a los probadores, configurar un SMTP del equipo sin subir credenciales a Git.
+8. Desplegar `registro-institucional` desde `supabase/functions/registro-institucional/`. `verify_jwt=false` es intencional para registros sin sesión; el handler valida datos/PDF y CORS, y Auth aplica sus límites. `APP_ORIGIN` debe contener los orígenes reales autorizados. Las claves de servidor se leen de Supabase; nunca van en `.env.local` ni en el frontend. Con CLI, ejecutar primero `npx supabase --help` y consultar la ayuda de `login`, `link`, `secrets` y `functions deploy` de la versión instalada. Para automatización, usar un token acotado al proyecto.
+9. Rehabilitar registros para las pruebas controladas, ejecutar la matriz y conservar evidencia sin exponer correos, documentos ni tokens. Si hay un fallo, dejar el PR en borrador.
+10. Revisar el diff final y aprobar el PR entre compañeros. Integrar CU01; después actualizar CU02 desde `main` y resolver sus permisos con su propia migración.
+
+El SQL Editor es el mecanismo autorizado por el instructivo original. Los archivos versionados son la fuente del despliegue y se registra su SHA. Si el equipo adopta el historial de Supabase CLI, primero debe obtener una línea base del esquema remoto: no ejecutar `db push` a ciegas ni inventar una migración inicial que recree las tablas compartidas.
+
+## Matriz de aceptación remota (pendiente)
+
+| Recorrido | Resultado exigido |
+| --- | --- |
+| Lector nuevo | Perfil pendiente y alias único; sin acceso de negocio antes de verificar correo. |
+| Verificación | Enlace recibido y válido; activa al lector y lo lleva al catálogo. |
+| Login/logout | Persiste al recargar; salir retira sesión y bloquea rutas protegidas. |
+| Errores de ingreso | Correo inexistente, clave incorrecta, cuenta sin verificar y errores de red en español. |
+| Recuperación | Correo recibido; enlace permite nueva clave válida; clave anterior falla y exige volver a ingresar. Enlace inválido/vencido muestra salida recuperable. |
+| Biblioteca y Editorial | Identidad institucional, dos PDF; no se activa por verificar el correo; solo puede ver solicitud. |
+| Validación documental | Rechaza falta de archivos, MIME/contenido falsos, vacíos y archivos de más de 10 MB. |
+| Aislamiento | Otra cuenta no puede leer PDF ajenos, elevar rol/estado, cambiar CUIT ni asignarse puntos. |
+| Resolución CU16 | Administrador puede revisar documentos; aprobar exige correo y dos PDF y activa la institución. Rechazar no habilita acceso. |
+| Regresión compartida | Catálogo/ficha/reseñas operan para cuentas activas; pendiente no escribe mediante RPC directa. |
+
+## Recuperación ante fallos
+
+Mantener o volver a detener registros y restaurar la versión previa de la Edge Function si la nueva no funciona. Evitar eliminar usuarios o PDF para deshacer una migración: coordinar una corrección incremental o restauración desde la copia verificada. El frontend puede volver al commit anterior de la rama mientras se resuelve el despliegue. Las pruebas con datos descartables se limpian solo después de identificar exactamente las cuentas y archivos creados durante esa prueba.
+
+## Evidencia de la preparación
+
+- Base de código: `main` incorporado hasta `ba0474f` y correcciones institucionales trasladadas desde CU02.
+- Pruebas locales de CU01: `npm test` (46), `npm run lint`, `npm run build`.
+- Prueba SQL: esquema base y catálogo de `main`, alta/transversales/cierre/verificación de CU01 en PGlite. Sin usuarios ni documentos reales.
+- Edge Function: handler probado con fallos de carga/RPC/limpieza y respuesta perdida tras COMMIT; `deno check` correcto.
+- Pendientes de cierre: configuración de Auth/correos, matriz remota y aprobación de compañeros. La actualización SQL ya fue confirmada por el operador y la función pública ya está desplegada y comprobada por HTTP. No hay un merge automático a `main`.
