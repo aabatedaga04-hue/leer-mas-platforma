@@ -243,16 +243,35 @@ export default function FichaObra() {
     setObra((actual) => (actual ? { ...actual, promedioCalificacion: promedio } : actual))
   }, [])
 
-  // CU07 sobre una obra no catalogada: ResenasObras pide catalogarla antes de
-  // insertar la reseña, y al terminar se pasa a la ficha real. replace por lo
-  // mismo que en incorporarAlCatalogo: la ficha externa ya no tiene sentido.
-  const catalogarParaResenar = useCallback(async () => {
+  // CU07 y CU06b sobre una obra no catalogada: ResenasObras y AgregarALista
+  // piden catalogarla antes de insertar la reseña o el ítem de lista, y al
+  // terminar se pasa a la ficha real. replace por lo mismo que en
+  // incorporarAlCatalogo: la ficha externa ya no tiene sentido.
+  const catalogarDesdeFicha = useCallback(async () => {
     if (!complemento) throw new Error('No hay datos de la obra para agregarla al catálogo.')
     return catalogarLibro(complemento)
   }, [complemento])
 
   const irAObraResenada = useCallback(
     (idNuevo, aviso) => navegar(`/obra/${idNuevo}`, { replace: true, state: { avisoResena: aviso } }),
+    [navegar],
+  )
+
+  // CU06b: al cerrar el diálogo de listas tras catalogar. AgregarALista lee
+  // este state en la ficha real para mostrar "En N listas" y anunciarlo.
+  const irAObraCatalogadaEnListas = useCallback(
+    (idNuevo, cantidad) =>
+      navegar(`/obra/${idNuevo}`, {
+        replace: true,
+        state: {
+          listasObra: idNuevo,
+          enListas: cantidad || null,
+          avisoListas:
+            cantidad > 0
+              ? 'Agregamos la obra al catálogo de LEER+ y quedó guardada en tus listas.'
+              : 'Agregamos la obra al catálogo de LEER+.',
+        },
+      }),
     [navegar],
   )
 
@@ -495,7 +514,13 @@ export default function FichaObra() {
           </section>
 
           {/* ---------- ACCIONES SEGÚN ROL ---------- */}
-          <AccionesObra obra={obra} perfil={perfil} onCambio={() => setRefrescos((n) => n + 1)} />
+          <AccionesObra
+            obra={obra}
+            perfil={perfil}
+            onCambio={() => setRefrescos((n) => n + 1)}
+            onCatalogar={estaCatalogada ? undefined : catalogarDesdeFicha}
+            onCatalogadaEnListas={irAObraCatalogadaEnListas}
+          />
 
           {/* ---------- FRAGMENTO AUTORIZADO ---------- */}
           {/* Solo para escritos: de un libro catalogado no tenemos texto propio,
@@ -530,7 +555,7 @@ export default function FichaObra() {
             perfil={perfil}
             haySesion={haySesion}
             onPromedioCambiado={actualizarPromedio}
-            onCatalogar={estaCatalogada ? undefined : catalogarParaResenar}
+            onCatalogar={estaCatalogada ? undefined : catalogarDesdeFicha}
             onCatalogadaConResena={irAObraResenada}
             avisoInicial={estaCatalogada ? (ubicacion.state?.avisoResena ?? '') : ''}
           />

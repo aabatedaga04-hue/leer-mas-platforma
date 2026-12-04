@@ -56,8 +56,8 @@ export const RESULTADOS_POR_PAGINA = 12
  * ambos a la vez exigiría un OR entre dos tablas embebidas, que PostgREST no
  * expresa. Con la vista, `autor` es una columna común y alcanza un ILIKE.
  */
-const VISTA = 'vista_obra_busqueda'
-const CAMPOS_VISTA =
+export const VISTA = 'vista_obra_busqueda'
+export const CAMPOS_VISTA =
   'id_obra, titulo, genero, sinopsis, fecha_publicacion, promedio_calificacion, ' +
   'tipo, autor, google_books_id, isbn, portada_url, id_autor, contenido_url, ' +
   'fecha_publicacion_original, estado, idioma, editorial_texto, fragmento, ' +
@@ -84,7 +84,7 @@ export class CatalogoError extends Error {
  * consulta siempre se aborta, y si eso se toma por un fallo real el catálogo
  * muestra un error apenas se abre, sin que nadie haya buscado nada.
  */
-function fueCancelada(error, signal) {
+export function fueCancelada(error, signal) {
   return (
     Boolean(signal?.aborted) ||
     error?.name === 'AbortError' ||
@@ -94,13 +94,13 @@ function fueCancelada(error, signal) {
 }
 
 /** Error de cancelación con la forma que espera quien llama (`name === 'AbortError'`). */
-function errorDeCancelacion() {
+export function errorDeCancelacion() {
   const cancelado = new Error('Consulta cancelada')
   cancelado.name = 'AbortError'
   return cancelado
 }
 
-function traducirErrorSupabase(error, accion) {
+export function traducirErrorSupabase(error, accion) {
   // Sin conexión o con las variables VITE_SUPABASE_* mal cargadas, supabase-js
   // devuelve un TypeError de fetch sin código.
   if (!error?.code && /fetch|network/i.test(error?.message ?? '')) {
@@ -331,34 +331,7 @@ export async function obtenerPerfilActual({ signal } = {}) {
   return { id: data.id_usuario, tipo: data.tipo_usuario, estado: data.estado }
 }
 
-/** Listas personales del usuario, sin la reservada de favoritos. */
-export async function obtenerListasDelUsuario({ signal } = {}) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return []
-
-  let consulta = supabase
-    .from('lista_personal')
-    .select('id_lista, nombre')
-    .eq('id_usuario', user.id)
-    .neq('nombre', LISTA_FAVORITOS)
-    .order('nombre')
-
-  if (signal) consulta = consulta.abortSignal(signal)
-
-  const { data, error } = await consulta
-  if (error) return []
-  return (data ?? []).map((fila) => ({ id: fila.id_lista, nombre: fila.nombre }))
-}
-
-/** Agrega la obra a una lista existente. Silencioso si ya estaba (PK duplicada). */
-export async function agregarObraALista(idLista, idObra) {
-  const { error } = await supabase.from('lista_obra').insert({ id_lista: idLista, id_obra: idObra })
-  if (error && error.code !== '23505') {
-    throw traducirErrorSupabase(error, 'agregar la obra a la lista')
-  }
-}
+// Las listas personales (CU06a y CU06b) viven en listasApi.js.
 
 /** CU04 — Alta de un ejemplar por parte de una biblioteca. */
 export async function registrarEjemplar({ idLibro, codigoInterno, ubicacion }) {
