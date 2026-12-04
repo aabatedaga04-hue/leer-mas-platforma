@@ -1,4 +1,5 @@
 import { NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useState } from 'react'
 
 import { useAuth } from './useAuth'
 
@@ -15,7 +16,7 @@ const ETIQUETAS_ROL = {
 export function DesviarCuentaPendiente() {
   const { cargando, estaAutenticado, estaPendiente } = useAuth()
   const ubicacion = useLocation()
-  const permitidas = ['/estado-solicitud', '/verificar-correo', '/restablecer-contrasena']
+  const permitidas = ['/estado-solicitud', '/verificar-correo', '/restablecer-contrasena', '/terminos', '/privacidad']
 
   if (!cargando && estaAutenticado && estaPendiente && !permitidas.includes(ubicacion.pathname)) {
     return <Navigate to="/estado-solicitud" replace />
@@ -26,10 +27,20 @@ export function DesviarCuentaPendiente() {
 export function ControlesSesion() {
   const { perfil, estaAutenticado, estaPendiente, cerrarSesion } = useAuth()
   const navegar = useNavigate()
+  const [errorSalida, setErrorSalida] = useState(null)
+  const [saliendo, setSaliendo] = useState(false)
 
   const salir = async () => {
-    await cerrarSesion()
-    navegar('/')
+    setSaliendo(true)
+    setErrorSalida(null)
+    try {
+      await cerrarSesion()
+      navegar('/')
+    } catch (error) {
+      setErrorSalida(error.message)
+    } finally {
+      setSaliendo(false)
+    }
   }
 
   if (!estaAutenticado) {
@@ -48,13 +59,15 @@ export function ControlesSesion() {
       <span className="text-xs font-semibold text-(--color-brand-cream) bg-(--color-brand-primary)/40 px-2 py-0.5 rounded-md border border-(--color-brand-primary)/50">
         {estaPendiente ? 'Solicitud pendiente' : ETIQUETAS_ROL[perfil?.tipo_usuario] || 'Usuario'}
       </span>
-      <span className="hidden text-sm font-medium text-slate-100 sm:inline">{perfil?.nombre || perfil?.email}</span>
+      <span className="hidden text-sm font-medium text-slate-100 sm:inline">{perfil?.detalle?.nombre_fantasia || perfil?.detalle?.nombre || perfil?.detalle?.apodo || perfil?.nombre || perfil?.email}</span>
+      {errorSalida && <span role="alert" className="text-xs text-red-200">{errorSalida}</span>}
       <button
         type="button"
         onClick={salir}
+        disabled={saliendo}
         className={`text-red-400 hover:text-red-300 text-xs font-bold bg-red-950/40 hover:bg-red-950/80 px-2.5 py-1 rounded-full border border-red-900/40 transition-colors cursor-pointer ${CLASES_FOCO}`}
       >
-        Salir
+        {saliendo ? 'Saliendo…' : 'Salir'}
       </button>
     </div>
   )

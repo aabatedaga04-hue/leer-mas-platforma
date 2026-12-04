@@ -1,4 +1,5 @@
 import { Navigate } from 'react-router-dom'
+import { useState } from 'react'
 
 import { useAuth } from './useAuth'
 
@@ -9,11 +10,27 @@ const ETIQUETAS_ESTADO = {
 }
 
 export default function EstadoSolicitud() {
-  const { cargando, estaAutenticado, perfil, solicitud, cerrarSesion } = useAuth()
+  const { cargando, estaAutenticado, perfil, solicitud, cerrarSesion, error, refrescar } = useAuth()
+  const [errorSalida, setErrorSalida] = useState(null)
+  const salir = async () => {
+    try { await cerrarSesion() } catch (fallo) { setErrorSalida(fallo.message) }
+  }
 
   if (cargando) return <p className="py-16 text-center text-slate-400">Consultando tu solicitud…</p>
   if (!estaAutenticado) return <Navigate to="/ingresar" replace />
   if (perfil?.estado === 'activo') return <Navigate to="/catalogo" replace />
+
+  if (error || ['suspendido', 'baja'].includes(perfil?.estado)) {
+    return (
+      <section className="mx-auto max-w-xl space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-8">
+        <h1 className="text-2xl font-bold text-white">No podemos habilitar el acceso</h1>
+        <p role="alert" className="text-sm text-red-200">{error?.message || 'Esta cuenta está suspendida o dada de baja. Contactá a la administración.'}</p>
+        {error && <button type="button" onClick={refrescar} className="mr-4 text-sm text-(--color-brand-cream)">Reintentar</button>}
+        <button type="button" onClick={salir} className="text-sm text-slate-300">Cerrar sesión</button>
+        {errorSalida && <p role="alert" className="text-sm text-red-200">{errorSalida}</p>}
+      </section>
+    )
+  }
 
   const esInstitucion = perfil?.tipo_usuario === 'biblioteca' || perfil?.tipo_usuario === 'editorial'
   if (!esInstitucion) {
@@ -49,7 +66,8 @@ export default function EstadoSolicitud() {
         </div>
       )}
 
-      <button type="button" onClick={cerrarSesion} className="text-sm font-semibold text-slate-400 hover:text-white">Cerrar sesión</button>
+      <button type="button" onClick={salir} className="text-sm font-semibold text-slate-400 hover:text-white">Cerrar sesión</button>
+      {errorSalida && <p role="alert" className="text-sm text-red-200">{errorSalida}</p>}
     </section>
   )
 }

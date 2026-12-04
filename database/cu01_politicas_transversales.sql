@@ -54,12 +54,38 @@ CREATE POLICY "prestamo_update_biblioteca" ON public.prestamo
         AND auth.uid() = (SELECT id_biblioteca FROM public.ejemplar WHERE id_ejemplar = prestamo.id_ejemplar)
     );
 
-DROP POLICY IF EXISTS "resena_insert_propia" ON public.resena;
-CREATE POLICY "resena_insert_propia" ON public.resena
-    FOR INSERT WITH CHECK (auth.uid() = id_usuario AND public.fn_usuario_activo());
-DROP POLICY IF EXISTS "resena_update_propia" ON public.resena;
-CREATE POLICY "resena_update_propia" ON public.resena
-    FOR UPDATE USING (auth.uid() = id_usuario AND public.fn_usuario_activo());
+-- Restrictivas: se suman con AND a las reglas de CU07, sin reemplazar
+-- sus comprobaciones de autoria, moderacion o visibilidad de la obra.
+DROP POLICY IF EXISTS "cu01_resena_insert_activo" ON public.resena;
+CREATE POLICY "cu01_resena_insert_activo" ON public.resena AS RESTRICTIVE
+    FOR INSERT TO authenticated WITH CHECK (public.fn_usuario_activo());
+DROP POLICY IF EXISTS "cu01_resena_update_activo" ON public.resena;
+CREATE POLICY "cu01_resena_update_activo" ON public.resena AS RESTRICTIVE
+    FOR UPDATE TO authenticated USING (public.fn_usuario_activo())
+    WITH CHECK (public.fn_usuario_activo());
+DROP POLICY IF EXISTS "cu01_resena_delete_activo" ON public.resena;
+CREATE POLICY "cu01_resena_delete_activo" ON public.resena AS RESTRICTIVE
+    FOR DELETE TO authenticated USING (public.fn_usuario_activo());
+
+-- fn_catalogar_libro es SECURITY DEFINER: un cambio de policy no basta.
+-- Este trigger valida la cuenta incluso cuando la escritura viene de esa
+-- RPC, conservando todas las firmas y el codigo de Contenido.
+CREATE OR REPLACE FUNCTION public.fn_cu01_validar_alta_libro()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    IF auth.uid() IS NOT NULL AND NOT public.fn_usuario_activo(auth.uid()) THEN
+        RAISE EXCEPTION 'La cuenta no esta habilitada para catalogar libros'
+            USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.fn_cu01_validar_alta_libro() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_cu01_validar_alta_libro ON public.libro;
+CREATE TRIGGER trg_cu01_validar_alta_libro BEFORE INSERT ON public.libro
+    FOR EACH ROW EXECUTE FUNCTION public.fn_cu01_validar_alta_libro();
 
 DROP POLICY IF EXISTS "lista_personal_propia" ON public.lista_personal;
 CREATE POLICY "lista_personal_propia" ON public.lista_personal

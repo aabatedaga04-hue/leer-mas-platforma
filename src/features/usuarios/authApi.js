@@ -1,4 +1,4 @@
-import { supabase } from '../../supabaseClient'
+import { supabase } from '../../supabaseClient.js'
 
 export const VERSION_TERMINOS = 'MVP-1'
 export const VERSION_PRIVACIDAD = 'MVP-1'
@@ -78,8 +78,6 @@ function metadataRegistro(datos) {
   if (datos.tipoUsuario === TIPO_USUARIO.BIBLIOTECA) {
     return {
       ...comun,
-      nombre: datos.nombre.trim(),
-      apellido: datos.apellido.trim(),
       cuit: datos.cuit.trim(),
       nombre_institucion: datos.nombreInstitucion.trim(),
       direccion: datos.direccion.trim(),
@@ -156,6 +154,9 @@ export async function registrarUsuario(datos, documentos = []) {
   })
 
   if (error) throw traducirError(error, 'No fue posible crear la cuenta.')
+  if (!data?.user || data.user.identities?.length === 0) {
+    throw new AuthError('Ya existe una cuenta asociada a ese correo electrónico.')
+  }
   return data
 }
 
@@ -213,6 +214,10 @@ export async function actualizarContrasena(contrasena) {
 
   const { error } = await supabase.auth.updateUser({ password: contrasena })
   if (error) throw traducirError(error, 'No fue posible actualizar la contraseña.')
+  const { error: errorSalida } = await supabase.auth.signOut({ scope: 'global' })
+  if (errorSalida) {
+    throw new AuthError('La contraseña fue actualizada, pero no pudimos cerrar las sesiones. Cerrá sesión antes de volver a ingresar.', { cause: errorSalida })
+  }
 }
 
 export async function obtenerPerfil(idUsuario) {
@@ -233,7 +238,12 @@ export async function obtenerPerfil(idUsuario) {
     return usuario
   }
 
-  const { data: detalle } = await supabase.from(tabla).select('*').eq('id_usuario', idUsuario).maybeSingle()
+  const { data: detalle, error: errorDetalle } = await supabase
+    .from(tabla)
+    .select('*')
+    .eq('id_usuario', idUsuario)
+    .maybeSingle()
+  if (errorDetalle) throw traducirError(errorDetalle, 'No fue posible cargar los datos específicos del perfil.')
   return { ...usuario, detalle: detalle ?? null }
 }
 
@@ -257,7 +267,7 @@ export function validarDocumentos(documentos) {
   if (archivos.some((archivo) => archivo.type !== 'application/pdf')) {
     return 'Los dos archivos deben estar en formato PDF.'
   }
-  if (archivos.some((archivo) => archivo.size > TAMANO_MAXIMO_DOCUMENTO)) {
+  if (archivos.some((archivo) => archivo.size <= 0 || archivo.size > TAMANO_MAXIMO_DOCUMENTO)) {
     return 'Cada archivo PDF puede pesar como máximo 10 MB.'
   }
   return null

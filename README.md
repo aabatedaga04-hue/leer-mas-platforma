@@ -4,7 +4,7 @@ Plataforma web de la Fundación Literaria Comunitaria para descubrir obras, publ
 
 ## Requisitos
 
-- Node.js 20 o superior.
+- Node.js 24 LTS para usar el mismo entorno de desarrollo y pruebas que CI.
 - Un proyecto de Supabase con autenticación por correo habilitada.
 - Una clave de Google Books API para probar el catálogo externo.
 
@@ -34,8 +34,9 @@ Plataforma web de la Fundación Literaria Comunitaria para descubrir obras, publ
 
 ## Base de datos
 
-- Proyecto nuevo: ejecutar `database/schema_LEER_supabase.sql` y después los dos scripts de CU01 indicados abajo. El esquema base se conserva igual al de `main` para evitar conflictos con otros módulos.
-- Proyecto con el esquema base ya creado: ejecutar `database/cu01_autenticacion_registro.sql` y luego `database/cu01_politicas_transversales.sql`, en ese orden y sin habilitar registros entre ambos pasos.
+- Proyecto nuevo: ejecutar `database/schema_LEER_supabase.sql` y después los tres scripts de CU01 indicados abajo. El esquema base se conserva igual al de `main` para evitar conflictos con otros módulos.
+- Proyecto con el esquema base ya creado: ejecutar `database/cu01_autenticacion_registro.sql`, `database/cu01_politicas_transversales.sql` y `database/cu01_cierre_seguridad.sql`, en ese orden y sin habilitar registros entre los pasos.
+- Ejecutar `database/cu01_verificar_despliegue.sql` al terminar. La guía de despliegue, contratos compartidos y pruebas reales está en `src/features/usuarios/CU01-integracion.md`.
 - `cu01_politicas_transversales.sql` limita las acciones de cuentas pendientes en tablas de Contenido y Bibliotecas. Requiere revisión de los responsables de esos módulos antes de integrarse a `main`.
 - `database/cu01_mejoras_registro.sql` es solo para una instalación donde ya se hubiera ejecutado una versión anterior del primer script de CU01; no se ejecuta después de la versión actual.
 - Los demás scripts de `database/` agregan funciones, vistas y datos del catálogo.
@@ -69,6 +70,7 @@ El identificador del proyecto se obtiene en el panel de Supabase; no es una clav
 ## Verificación antes de publicar una rama
 
 ```bash
+npm test
 npm run lint
 npm run build
 ```
