@@ -60,7 +60,11 @@ http://127.0.0.1:5173/restablecer-contrasena
 - Se preparó la confirmación mediante `token_hash` y tipo fijo `email`: requiere un clic explícito en la página, retira el hash de la barra antes de llamar a `verifyOtp` y conserva compatibilidad con los correos antiguos. La nueva plantilla de registro utiliza este recorrido para reducir el consumo anticipado por previsualización. Su entrega real queda pendiente de configurar SMTP y publicar la plantilla.
 - `correos/` contiene los cuerpos HTML y asuntos en español de registro y recuperación, con identidad de LEER+, además del instructivo de publicación. El usuario confirmó que **todavía no existen remitente ni proveedor SMTP** y pidió dejar su creación pendiente. No se publicaron las plantillas ni se cambió el remitente actual; tampoco se creó un servicio o dominio en nombre del equipo.
 - Validación posterior al cambio: **53 pruebas**, lint y build correctos (solo avisos preexistentes). En navegador se revisaron ambas plantillas, la pantalla del enlace fallido y el recorrido de un token ficticio: no se consume al abrir, se rechaza al confirmar y se retira de la URL. No se enviaron correos adicionales ni se modificó la cuenta para estas comprobaciones.
-- Pendientes: probar ingreso normal a la cuenta confirmada, cargar su perfil y navegar al catálogo; completar recuperación y demás matriz remota; crear SMTP/remitente y comprobar correos en español; resolver política exacta de contraseña sin número obligatorio; revisión del equipo. CU01 sigue en borrador.
+- Pendientes: probar ingreso normal a la cuenta confirmada, cargar su perfil y navegar al catálogo; completar recuperación y demás matriz remota; crear SMTP/remitente y comprobar correos en español; resolver política exacta de contraseña sin número obligatorio; revisión del equipo.
+
+### Coordinación de GitHub después de la integración previa
+
+Al revisar el remoto se constató que el PR #3 ya fue integrado por fuera de esta sesión en `8f10e9e`, incluyendo CU01 hasta `897b576`. Por eso las auditorías posteriores y la corrección de verificación se trasladaron a `feature/cu01-verificacion-correo`, creada desde ese `main` actualizado. No se revirtió ni modificó `main`. Estas correcciones requieren un PR nuevo en borrador y revisión del equipo; la integración previa no equivale a haber completado la matriz remota ni SMTP.
 
 ## Contratos de integración
 
