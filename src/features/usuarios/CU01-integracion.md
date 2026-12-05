@@ -51,6 +51,17 @@ http://127.0.0.1:5173/verificar-correo
 http://127.0.0.1:5173/restablecer-contrasena
 ```
 
+### Primer registro real e incidente de verificación — 5 de diciembre de 2026
+
+- Se comprobó que el Gmail autorizado aún no tenía cuenta de aplicación. El usuario completó personalmente sus datos, contraseña y aceptación de políticas. La interfaz aceptó el alta y el usuario confirmó la recepción del correo predeterminado de Supabase, en inglés.
+- Al abrir un enlace, la URL de retorno informó `access_denied` / `otp_expired`. Se inspeccionaron únicamente los códigos de error; no se guardaron tokens ni URLs con credenciales. En Auth, la cuenta figura creada a las 12:22 y **confirmada con último inicio de sesión a las 12:28** (hora argentina). Esto comprueba la confirmación, pero no un recorrido satisfactorio en el catálogo.
+- El plazo real es **3600 segundos**. El aumento propuesto a 7200 no se guardó y se descartó del formulario. El incidente ocurrió dentro de la hora; `otp_expired` también puede indicar un enlace inválido o usado. No se identificó quién o qué produjo la primera utilización: un escáner es una posibilidad, no una causa demostrada. No atribuir el incidente a un vencimiento temporal ni cerrarlo únicamente aumentando el plazo.
+- Se corrigió `VerificarCorreo`: distingue los errores del enlace de los de carga del perfil, explica el uso único, ofrece ingreso y reenvío sin repetir el registro, mantiene respuesta genérica y aplica espera de 60 segundos entre reenvíos desde esa vista. Solo anuncia correo verificado cuando la sesión de Auth indica confirmación y existe un perfil cargado.
+- Se preparó la confirmación mediante `token_hash` y tipo fijo `email`: requiere un clic explícito en la página, retira el hash de la barra antes de llamar a `verifyOtp` y conserva compatibilidad con los correos antiguos. La nueva plantilla de registro utiliza este recorrido para reducir el consumo anticipado por previsualización. Su entrega real queda pendiente de configurar SMTP y publicar la plantilla.
+- `correos/` contiene los cuerpos HTML y asuntos en español de registro y recuperación, con identidad de LEER+, además del instructivo de publicación. El usuario confirmó que **todavía no existen remitente ni proveedor SMTP** y pidió dejar su creación pendiente. No se publicaron las plantillas ni se cambió el remitente actual; tampoco se creó un servicio o dominio en nombre del equipo.
+- Validación posterior al cambio: **53 pruebas**, lint y build correctos (solo avisos preexistentes). En navegador se revisaron ambas plantillas, la pantalla del enlace fallido y el recorrido de un token ficticio: no se consume al abrir, se rechaza al confirmar y se retira de la URL. No se enviaron correos adicionales ni se modificó la cuenta para estas comprobaciones.
+- Pendientes: probar ingreso normal a la cuenta confirmada, cargar su perfil y navegar al catálogo; completar recuperación y demás matriz remota; crear SMTP/remitente y comprobar correos en español; resolver política exacta de contraseña sin número obligatorio; revisión del equipo. CU01 sigue en borrador.
+
 ## Contratos de integración
 
 - `App.jsx` conecta la sesión y las rutas; se conserva el catálogo y la ficha del `main` actualizado. No se incluyen vistas, scripts ni datos ficticios de CU02.
@@ -117,4 +128,5 @@ Mantener o volver a detener registros y restaurar la versión previa de la Edge 
 - Pruebas locales de CU01: `npm test` (46), `npm run lint`, `npm run build`.
 - Prueba SQL: esquema base y catálogo de `main`, alta/transversales/cierre/verificación de CU01 en PGlite. Sin usuarios ni documentos reales.
 - Edge Function: handler probado con fallos de carga/RPC/limpieza y respuesta perdida tras COMMIT; `deno check` correcto.
+- Verificación de correo: siete pruebas adicionales de callback, tipo fijo, error `otp_expired`, reenvío y respuesta sin sesión; total actual **53**. Plantillas en español revisadas visualmente y pendientes de publicación con SMTP.
 - Pendientes de cierre: política exacta de contraseña en Auth, envío de correos y matriz remota, más aprobación de compañeros. El mínimo de 8 caracteres y las URLs de retorno están configurados; la actualización SQL ya fue confirmada por el operador y la función pública ya está desplegada y comprobada por HTTP. No hay un merge automático a `main`.
