@@ -16,6 +16,7 @@ import {
   TIPO_OBRA,
   alternarFavorito,
   alternarRecomendada,
+  describirEdicion,
   estaEnFavoritos,
   estaRecomendadaPorEditorial,
   registrarEjemplar,
@@ -30,7 +31,14 @@ const CLASES_BOTON =
   `text-slate-300 transition-colors hover:border-(--color-brand-secondary) ` +
   `hover:text-(--color-brand-cream) disabled:cursor-not-allowed disabled:opacity-40 ${CLASES_FOCO}`
 
-export default function AccionesObra({ obra, perfil, onCambio, onCatalogar, onCatalogadaEnListas }) {
+export default function AccionesObra({
+  obra,
+  perfil,
+  ediciones,
+  onCambio,
+  onCatalogar,
+  onCatalogadaEnListas,
+}) {
   const [favorito, setFavorito] = useState(null)
   const [recomendada, setRecomendada] = useState(false)
   const [enCurso, setEnCurso] = useState(null)
@@ -199,8 +207,11 @@ export default function AccionesObra({ obra, perfil, onCambio, onCatalogar, onCa
         )}
       </div>
 
-      {/* ---- Biblioteca: alta de ejemplar ---- */}
-      {esBiblioteca && esLibro && (
+      {/* ---- Biblioteca: alta de ejemplar ----
+          El ejemplar es de una edición concreta. Con una sola edición se
+          preselecciona; con varias hay que elegir, para no registrar la copia
+          de bolsillo como si fuera la anotada. */}
+      {esBiblioteca && esLibro && obra.id && ediciones?.length > 0 && (
         <form
           className="flex flex-wrap items-end gap-2 rounded-lg border border-slate-800 bg-slate-900/40 p-3"
           onSubmit={(evento) => {
@@ -209,7 +220,7 @@ export default function AccionesObra({ obra, perfil, onCambio, onCatalogar, onCa
             const formulario = evento.currentTarget
             ejecutar('ejemplar', async () => {
               await registrarEjemplar({
-                idLibro: obra.id,
+                idEdicion: Number(datos.get('edicion')),
                 codigoInterno: String(datos.get('codigo') ?? ''),
                 ubicacion: String(datos.get('ubicacion') ?? ''),
               })
@@ -219,6 +230,30 @@ export default function AccionesObra({ obra, perfil, onCambio, onCatalogar, onCa
             })
           }}
         >
+          <div className="min-w-0 basis-full">
+            <label htmlFor="ejemplar-edicion" className="mb-1 block text-xs text-slate-500">
+              Edición
+            </label>
+            <select
+              id="ejemplar-edicion"
+              name="edicion"
+              required
+              defaultValue={ediciones.length === 1 ? String(ediciones[0].id) : ''}
+              className={`w-full rounded-md border border-slate-700 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 ${CLASES_FOCO}`}
+            >
+              {ediciones.length > 1 && (
+                <option value="" disabled>
+                  Elegí la edición del ejemplar
+                </option>
+              )}
+              {ediciones.map((edicion) => (
+                <option key={edicion.id} value={edicion.id}>
+                  {edicion.titulo && edicion.titulo !== obra.titulo ? `${edicion.titulo} — ` : ''}
+                  {describirEdicion(edicion)}
+                </option>
+              ))}
+            </select>
+          </div>
           <div>
             <label htmlFor="ejemplar-codigo" className="mb-1 block text-xs text-slate-500">
               Código interno

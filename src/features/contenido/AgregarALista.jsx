@@ -1,5 +1,6 @@
 /**
- * CU06b — Agregar o quitar una obra de mis listas, desde la Ficha de Obra.
+ * CU06b — Agregar o quitar una obra de mis listas, desde la Ficha de Obra y
+ * desde los resultados del catálogo.
  *
  * Un botón abre un diálogo con las listas propias como casillas: marcada si la
  * obra ya está en esa lista. Marcar agrega, desmarcar quita, y cada cambio se
@@ -11,14 +12,19 @@
  * Favoritos no aparece acá: tiene su propio botón en la ficha y mostrarlo en
  * los dos lugares dejaría desincronizado el corazón.
  *
- * Obra no catalogada (ficha /obra/externa/:googleBooksId): lista_obra necesita
- * un id_obra, así que antes del primer guardado se cataloga con `onCatalogar`
- * (fn_catalogar_libro, idempotente: si alguien la catalogó en el medio
- * devuelve el id existente). El diálogo sigue abierto con el id real, para
- * poder marcar varias listas, y al cerrarlo `onCatalogada(id, cantidad)` lleva
- * a la ficha real. Si catalogar falla no se guarda nada; si falla después, la
- * obra queda catalogada (igual que con "Agregar al catálogo") y reintentar es
- * seguro.
+ * Obra no catalogada (resultado externo del catálogo o ficha
+ * /obra/externa/:googleBooksId): lista_obra necesita un id_obra, así que antes
+ * del primer guardado se cataloga con `onCatalogar` (fn_catalogar_libro,
+ * idempotente: si alguien la catalogó en el medio devuelve el id existente).
+ * Catalogar es un detalle interno: el lector no ve ninguna mención al
+ * catálogo, solo que la obra quedó en su lista. El diálogo sigue abierto con
+ * el id real, para poder marcar varias listas, y al cerrarlo
+ * `onCatalogada(id, cantidad)` avisa a quien lo usa (la ficha navega a la
+ * ficha real; el catálogo actualiza la fila). Si catalogar falla no se guarda
+ * nada; si falla después, la obra queda catalogada y reintentar es seguro.
+ *
+ * `invitarSinSesion` en false no muestra nada sin sesión (en el catálogo, un
+ * enlace de ingreso por fila sería ruido).
  *
  * El usuario sale de useAuth (CU01). Solo las cuentas lector_escritor activas
  * tienen listas (ver listasApi.js).
@@ -38,7 +44,7 @@ import {
   FormularioNombreLista,
 } from './piezasListas'
 
-export default function AgregarALista({ obra, onCatalogar, onCatalogada }) {
+export default function AgregarALista({ obra, onCatalogar, onCatalogada, invitarSinSesion = true }) {
   const { cargando, estaAutenticado, estaActivo, perfil, usuarioAuth } = useAuth()
   const ubicacion = useLocation()
   const [abierto, setAbierto] = useState(false)
@@ -65,6 +71,7 @@ export default function AgregarALista({ obra, onCatalogar, onCatalogada }) {
   if (cargando) return null
 
   if (!estaAutenticado) {
+    if (!invitarSinSesion) return null
     return (
       <Link to="/ingresar" state={{ desde: ubicacion.pathname }} className={CLASES_BOTON_SECUNDARIO}>
         <BookmarkPlus aria-hidden="true" className="size-4" />
@@ -169,7 +176,11 @@ function DialogoListasDeObra({ obra, idUsuario, onCambio, onCatalogar, onCerrar 
     try {
       id = await onCatalogar()
     } catch (fallo) {
-      throw new Error(`No pudimos agregar la obra al catálogo, así que no se guardó en la lista. ${fallo.message}`)
+      // El mensaje original habla del catálogo, que es interno para el
+      // lector: se muestra uno genérico y el original queda en `cause`.
+      throw new Error('No pudimos guardar la obra en la lista. Intentá de nuevo en un momento.', {
+        cause: fallo,
+      })
     }
     idObra.current = id
     catalogadaAca.current = true
@@ -195,14 +206,9 @@ function DialogoListasDeObra({ obra, idUsuario, onCambio, onCatalogar, onCerrar 
         marcar(lista.id, false)
         anunciar(`Quitaste "${obra.titulo}" de "${lista.nombre}".`)
       } else {
-        const eraNueva = !idObra.current
         const id = await asegurarIdObra()
         await agregarObraALista(lista, id)
         marcar(lista.id, true)
-        if (eraNueva) {
-          anunciar(`Agregamos "${obra.titulo}" al catálogo y la guardaste en "${lista.nombre}".`)
-          return
-        }
         anunciar(`Agregaste "${obra.titulo}" a "${lista.nombre}".`)
       }
     } catch (fallo) {
@@ -247,14 +253,6 @@ function DialogoListasDeObra({ obra, idUsuario, onCambio, onCatalogar, onCerrar 
       onCerrar={cerrar}
     >
       <div className="space-y-5">
-        {/* Se avisa antes, para que catalogarla no sea un efecto sorpresa. */}
-        {onCatalogar && !catalogadaAca.current && (
-          <p className="text-xs text-slate-500">
-            Esta obra todavía no está en el catálogo de LEER+. Al guardarla en una lista la
-            agregamos automáticamente.
-          </p>
-        )}
-
         {estado === 'cargando' && (
           <p role="status" className="flex items-center gap-2 text-sm text-slate-400">
             <Loader2 aria-hidden="true" className="size-4 animate-spin" />
