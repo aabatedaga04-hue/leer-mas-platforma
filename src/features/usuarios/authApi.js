@@ -1,4 +1,5 @@
 import { supabase } from '../../supabaseClient.js'
+import { MENSAJE_ENLACE_USADO } from './enlaceVerificacion.js'
 
 export const VERSION_TERMINOS = 'MVP-1'
 export const VERSION_PRIVACIDAD = 'MVP-1'
@@ -39,6 +40,10 @@ export function obtenerEstadoContrasena(contrasena = '') {
 }
 
 function traducirError(error, respaldo = 'No fue posible completar la operación.') {
+  if (error?.code === 'otp_expired') return new AuthError(MENSAJE_ENLACE_USADO, { code: error.code, cause: error })
+  if (error?.code === 'email_address_not_authorized') {
+    return new AuthError('El servicio de correo no habilita envíos a esa dirección. Contactá a la administración.', { code: error.code, cause: error })
+  }
   const mensaje = error?.message ?? ''
   const coincidencia = MENSAJES_AUTH.find(([patron]) => patron.test(mensaje))
   return new AuthError(coincidencia?.[1] ?? respaldo, { cause: error })
@@ -199,6 +204,17 @@ export async function reenviarVerificacion(email) {
     options: { emailRedirectTo: urlAplicacion('/verificar-correo') },
   })
   if (error) throw traducirError(error, 'No fue posible reenviar el correo.')
+}
+
+export async function confirmarCorreo(tokenHash) {
+  if (typeof tokenHash !== 'string' || !tokenHash.trim() || tokenHash.length > 2048) {
+    throw new AuthError('El enlace de verificación no es válido.')
+  }
+  // Tipo fijo: esta pantalla nunca consume enlaces de recuperación u otros flujos.
+  const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email' })
+  if (error) throw traducirError(error, 'No fue posible verificar el correo. Solicitá un nuevo enlace.')
+  if (!data?.session) throw new AuthError('No pudimos iniciar la sesión de verificación. Intentá ingresar con tu cuenta.')
+  return data
 }
 
 export async function solicitarRecuperacion(email) {

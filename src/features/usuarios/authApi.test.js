@@ -17,6 +17,8 @@ beforeEach(() => {
     signUp: mock.fn(async () => ({ data: { user: { id: 'nuevo', identities: [{}] } }, error: null })),
     signInWithPassword: mock.fn(async () => ({ data: { session: { user: { id: 'usuario' } } }, error: null })),
     resetPasswordForEmail: mock.fn(async () => ({ error: null })),
+    verifyOtp: mock.fn(async () => ({ data: { session: { user: { id: 'usuario' } } }, error: null })),
+    resend: mock.fn(async () => ({ error: null })),
     updateUser: mock.fn(async () => ({ error: null })),
     signOut: mock.fn(async () => ({ error: null })),
   }
@@ -102,4 +104,25 @@ test('solo admite exactamente dos PDF no vacios de hasta 10 MB', () => {
   for (const archivos of [[pdf], [pdf, pdf, pdf], [pdf, { ...pdf, size: 0 }], [pdf, { ...pdf, size: 10485761 }], [pdf, { ...pdf, type: 'image/png' }]]) {
     assert.equal(typeof api.validarDocumentos(archivos), 'string')
   }
+})
+
+test('confirmacion usa verifyOtp con tipo email fijo y rechaza tokens vacios antes de llamar al servidor', async () => {
+  for (const token of [null, '', '  ', 'a'.repeat(2049)]) await assert.rejects(api.confirmarCorreo(token), api.AuthError)
+  assert.equal(cliente.auth.verifyOtp.mock.callCount(), 0)
+  await api.confirmarCorreo('hash-de-prueba')
+  assert.deepEqual(cliente.auth.verifyOtp.mock.calls[0].arguments, [{ token_hash: 'hash-de-prueba', type: 'email' }])
+})
+
+test('confirmacion no anuncia exito sin sesion y explica en español un enlace ya usado', async () => {
+  cliente.auth.verifyOtp = mock.fn(async () => ({ data: {}, error: null }))
+  await assert.rejects(api.confirmarCorreo('ejemplo'), /Intentá ingresar/)
+  cliente.auth.verifyOtp = mock.fn(async () => ({ error: { code: 'otp_expired', message: 'Token has expired or is invalid' } }))
+  await assert.rejects(api.confirmarCorreo('ejemplo'), { code: 'otp_expired', message: /ya se utilizó/ })
+})
+
+test('reenvio normaliza correo, conserva la ruta y traduce destinatarios no habilitados', async () => {
+  await api.reenviarVerificacion(' Alex@ejemplo.com ')
+  assert.deepEqual(cliente.auth.resend.mock.calls[0].arguments, [{ type: 'signup', email: 'alex@ejemplo.com', options: { emailRedirectTo: 'http://localhost:5173/verificar-correo' } }])
+  cliente.auth.resend = mock.fn(async () => ({ error: { code: 'email_address_not_authorized', message: 'Email address not authorized' } }))
+  await assert.rejects(api.reenviarVerificacion('alex@ejemplo.com'), /Contactá a la administración/)
 })
