@@ -25,14 +25,17 @@ import {
   buscarCatalogadosPorGoogleIds,
   catalogarLibro,
   obtenerDisponibilidad,
+  obtenerEdicionesDeObra,
   obtenerObraPorId,
   obtenerObrasRelacionadas,
   obtenerPerfilActual,
+  obtenerSinopsisDeRespaldo,
   obraDesdeVolumen,
   registrarVisualizacion,
-  resolverAnioPublicacion,
+  resolverObraOriginal,
 } from './catalogoApi'
 import AccionesObra from './AccionesObra'
+import EdicionesObra from './EdicionesObra'
 import ResenasObras from './ResenasObras'
 import { Estrellas, EtiquetaTipo, PortadaObra, formatearFecha } from './piezasObra'
 import { obtenerVolumenPorId } from '../../services/googleBooksApi'
@@ -106,6 +109,12 @@ export default function FichaObra() {
   const [relacionadas, setRelacionadas] = useState([])
   const [perfil, setPerfil] = useState(null)
   const [refrescos, setRefrescos] = useState(0)
+  // Sinopsis de Wikipedia, solo si la obra no tiene una propia.
+  const [sinopsisRespaldo, setSinopsisRespaldo] = useState(null)
+  const [buscandoSinopsis, setBuscandoSinopsis] = useState(false)
+  // Ediciones catalogadas del libro (null mientras carga o si no aplica).
+  const [ediciones, setEdiciones] = useState(null)
+  const [recargaEdiciones, setRecargaEdiciones] = useState(0)
 
   // Alta al catálogo, disponible solo en la ficha de una obra no catalogada.
   const [catalogando, setCatalogando] = useState(false)
@@ -131,6 +140,40 @@ export default function FichaObra() {
   }, [haySesion])
 
   const reintentar = useCallback(() => setIntento((n) => n + 1), [])
+
+  // Si ni el catálogo ni Google tienen una sinopsis en castellano, se busca la
+  // introducción del artículo de Wikipedia. En una obra no catalogada parte
+  // del volumen (mismos datos que ya usó para el año: la consulta a Wikidata
+  // sale de la caché).
+  const sinopsisPropia = obra?.sinopsis ?? complemento?.sinopsis ?? null
+  const datosParaRespaldo =
+    obra && obra.tipo === TIPO_OBRA.LIBRO && !sinopsisPropia ? (obra.id === null ? complemento : obra) : null
+  useEffect(() => {
+    setSinopsisRespaldo(null)
+    if (!datosParaRespaldo) return
+    const controlador = new AbortController()
+    setBuscandoSinopsis(true)
+    obtenerSinopsisDeRespaldo(datosParaRespaldo, { signal: controlador.signal })
+      .then((datos) => !controlador.signal.aborted && setSinopsisRespaldo(datos))
+      .catch(() => {})
+      .finally(() => !controlador.signal.aborted && setBuscandoSinopsis(false))
+    return () => controlador.abort()
+    // Se busca una vez por obra; datosParaRespaldo cambia de identidad con cada
+    // refinamiento (año, idioma) y no amerita otra consulta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datosParaRespaldo?.id, datosParaRespaldo?.googleBooksId, Boolean(datosParaRespaldo)])
+
+  // Se cargan aparte de la ficha: sumar una edición no debe recargar todo.
+  const idLibroCatalogado = obra?.id && obra.tipo === TIPO_OBRA.LIBRO ? obra.id : null
+  useEffect(() => {
+    setEdiciones(null)
+    if (!idLibroCatalogado) return
+    const controlador = new AbortController()
+    obtenerEdicionesDeObra(idLibroCatalogado, { signal: controlador.signal })
+      .then((datos) => !controlador.signal.aborted && setEdiciones(datos))
+      .catch(() => !controlador.signal.aborted && setEdiciones([]))
+    return () => controlador.abort()
+  }, [idLibroCatalogado, recargaEdiciones])
 
   useEffect(() => {
     const controlador = new AbortController()
@@ -174,13 +217,20 @@ export default function FichaObra() {
           .then((datos) => !signal.aborted && setRelacionadas(datos))
           .catch(() => setRelacionadas([]))
 
-        // El año de la obra se refina aparte, sin bloquear la ficha: mientras
-        // tanto se muestra el de la edición que trajo la búsqueda.
-        resolverAnioPublicacion(volumen, { signal })
-          .then((anio) => {
-            if (!signal.aborted && anio) {
-              setObra((actual) => (actual ? { ...actual, fechaPublicacionOriginal: anio } : actual))
-            }
+        // Año e idioma originales se refinan aparte, sin bloquear la ficha:
+        // mientras tanto se muestran los de la edición que trajo la búsqueda.
+        resolverObraOriginal(volumen, { signal })
+          .then(({ anio, idioma }) => {
+            if (signal.aborted) return
+            setObra((actual) =>
+              actual
+                ? {
+                    ...actual,
+                    fechaPublicacionOriginal: anio ?? actual.fechaPublicacionOriginal,
+                    idioma: idioma ?? actual.idioma,
+                  }
+                : actual,
+            )
           })
           .catch(() => {})
         return
@@ -243,16 +293,33 @@ export default function FichaObra() {
     setObra((actual) => (actual ? { ...actual, promedioCalificacion: promedio } : actual))
   }, [])
 
-  // CU07 sobre una obra no catalogada: ResenasObras pide catalogarla antes de
-  // insertar la reseña, y al terminar se pasa a la ficha real. replace por lo
-  // mismo que en incorporarAlCatalogo: la ficha externa ya no tiene sentido.
-  const catalogarParaResenar = useCallback(async () => {
+  // CU07 y CU06b sobre una obra no catalogada: ResenasObras y AgregarALista
+  // piden catalogarla antes de insertar la reseña o el ítem de lista, y al
+  // terminar se pasa a la ficha real. replace por lo mismo que en
+  // incorporarAlCatalogo: la ficha externa ya no tiene sentido.
+  const catalogarDesdeFicha = useCallback(async () => {
     if (!complemento) throw new Error('No hay datos de la obra para agregarla al catálogo.')
     return catalogarLibro(complemento)
   }, [complemento])
 
   const irAObraResenada = useCallback(
     (idNuevo, aviso) => navegar(`/obra/${idNuevo}`, { replace: true, state: { avisoResena: aviso } }),
+    [navegar],
+  )
+
+  // CU06b: al cerrar el diálogo de listas tras catalogar. AgregarALista lee
+  // este state en la ficha real para mostrar "En N listas" y anunciarlo.
+  const irAObraCatalogadaEnListas = useCallback(
+    (idNuevo, cantidad) =>
+      navegar(`/obra/${idNuevo}`, {
+        replace: true,
+        state: {
+          listasObra: idNuevo,
+          enListas: cantidad || null,
+          // Catalogar es interno: al lector solo se le confirma lo que hizo.
+          avisoListas: cantidad > 0 ? 'La obra quedó guardada en tus listas.' : '',
+        },
+      }),
     [navegar],
   )
 
@@ -364,10 +431,11 @@ export default function FichaObra() {
             ) : (
               <Dato etiqueta="Publicado">{formatearFecha(obra.fechaPublicacion)}</Dato>
             )}
-            <Dato etiqueta="Idioma">{nombreDeIdioma(obra.idioma ?? complemento?.idioma)}</Dato>
-            <Dato etiqueta="ISBN">{obra.isbn ?? complemento?.isbn}</Dato>
-            <Dato etiqueta="Editorial">{obra.editorial ?? complemento?.editorial}</Dato>
-            <Dato etiqueta="Páginas">{complemento?.cantidadPaginas}</Dato>
+            {/* Datos de la OBRA. ISBN, editorial y páginas son de cada edición
+                y se ven en la sección Ediciones. */}
+            <Dato etiqueta={esLibro ? 'Idioma original' : 'Idioma'}>
+              {nombreDeIdioma(obra.idioma ?? complemento?.idioma)}
+            </Dato>
           </dl>
 
           {esLibro && disponibilidad && disponibilidad.total > 0 && (
@@ -399,6 +467,10 @@ export default function FichaObra() {
                         : 'Sin ejemplares disponibles'}
                       {biblioteca.ubicaciones.length > 0 && ` · ${biblioteca.ubicaciones.join(', ')}`}
                     </p>
+                    {/* Con una sola edición en el catálogo sería ruido. */}
+                    {ediciones?.length > 1 && biblioteca.ediciones.length > 0 && (
+                      <p className="text-xs text-slate-500">{biblioteca.ediciones.join(' / ')}</p>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -406,7 +478,10 @@ export default function FichaObra() {
           )}
 
 
-          {!estaCatalogada && haySesion && (
+          {/* Alta al catálogo: acción interna, no para lectores (ellos la
+              catalogan sin saberlo al reseñarla o guardarla en una lista).
+              Espera al perfil para no mostrarla un instante a un lector. */}
+          {!estaCatalogada && haySesion && perfil && perfil.tipo !== 'lector_escritor' && (
             <div className="space-y-2">
               <button
                 type="button"
@@ -463,7 +538,7 @@ export default function FichaObra() {
                 {obra.etiquetas.map((etiqueta) => (
                   <li key={etiqueta}>
                     <Link
-                      to={`/catalogo?titulo=${encodeURIComponent(etiqueta)}`}
+                      to={`/catalogo?q=${encodeURIComponent(etiqueta)}`}
                       className={`inline-block rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400 transition-colors hover:border-(--color-brand-secondary) hover:text-(--color-brand-cream) ${CLASES_FOCO}`}
                     >
                       {etiqueta}
@@ -487,6 +562,17 @@ export default function FichaObra() {
               <p className="max-w-2xl whitespace-pre-line leading-relaxed text-slate-300">
                 {sinopsis}
               </p>
+            ) : sinopsisRespaldo ? (
+              // Sin atribución visible porque el proyecto no se publica. Si algún
+              // día se publica, la licencia CC BY-SA exige citar la fuente:
+              // sinopsisRespaldo.url tiene el enlace al artículo.
+              <p className="max-w-2xl whitespace-pre-line leading-relaxed text-slate-300">
+                {sinopsisRespaldo.texto}
+              </p>
+            ) : buscandoSinopsis ? (
+              <p role="status" className="text-sm text-slate-500">
+                Buscando una sinopsis…
+              </p>
             ) : (
               <p className="text-sm italic text-slate-500">
                 Esta obra todavía no tiene una sinopsis cargada.
@@ -495,7 +581,28 @@ export default function FichaObra() {
           </section>
 
           {/* ---------- ACCIONES SEGÚN ROL ---------- */}
-          <AccionesObra obra={obra} perfil={perfil} onCambio={() => setRefrescos((n) => n + 1)} />
+          <AccionesObra
+            obra={obra}
+            perfil={perfil}
+            ediciones={ediciones}
+            onCambio={() => setRefrescos((n) => n + 1)}
+            onCatalogar={estaCatalogada ? undefined : catalogarDesdeFicha}
+            onCatalogadaEnListas={irAObraCatalogadaEnListas}
+          />
+
+          {/* ---------- EDICIONES (todos los libros, catalogados o no) ---------- */}
+          {esLibro && (
+            <EdicionesObra
+              key={obra.id ?? obra.googleBooksId}
+              obra={obra}
+              ediciones={ediciones}
+              // Una obra no catalogada no tiene ediciones en la base: se parte
+              // de las que agrupó el buscador.
+              volumenExterno={estaCatalogada ? null : complemento}
+              perfil={perfil}
+              onEdicionAgregada={() => setRecargaEdiciones((n) => n + 1)}
+            />
+          )}
 
           {/* ---------- FRAGMENTO AUTORIZADO ---------- */}
           {/* Solo para escritos: de un libro catalogado no tenemos texto propio,
@@ -530,7 +637,7 @@ export default function FichaObra() {
             perfil={perfil}
             haySesion={haySesion}
             onPromedioCambiado={actualizarPromedio}
-            onCatalogar={estaCatalogada ? undefined : catalogarParaResenar}
+            onCatalogar={estaCatalogada ? undefined : catalogarDesdeFicha}
             onCatalogadaConResena={irAObraResenada}
             avisoInicial={estaCatalogada ? (ubicacion.state?.avisoResena ?? '') : ''}
           />

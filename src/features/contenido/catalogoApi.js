@@ -17,8 +17,15 @@
 
 import { supabase } from '../../supabaseClient'
 import { generoDesdeCategorias } from './generos'
-import { buscarVolumenes, esMismaObra } from '../../services/googleBooksApi'
-import { buscarPrimeraPublicacion } from '../../services/openLibraryApi'
+import {
+  buscarVolumenes,
+  esMismaObra,
+  puntajeDeVolumen,
+  tituloBaseDeObra,
+} from '../../services/googleBooksApi'
+import { buscarPublicaciones } from '../../services/openLibraryApi'
+import { WikidataNoDisponible, buscarObraEnWikidata } from '../../services/wikidataApi'
+import { obtenerIntroduccion } from '../../services/wikipediaApi'
 
 export const TIPO_OBRA = {
   TODOS: 'todos',
@@ -56,12 +63,12 @@ export const RESULTADOS_POR_PAGINA = 12
  * ambos a la vez exigiría un OR entre dos tablas embebidas, que PostgREST no
  * expresa. Con la vista, `autor` es una columna común y alcanza un ILIKE.
  */
-const VISTA = 'vista_obra_busqueda'
-const CAMPOS_VISTA =
+export const VISTA = 'vista_obra_busqueda'
+export const CAMPOS_VISTA =
   'id_obra, titulo, genero, sinopsis, fecha_publicacion, promedio_calificacion, ' +
   'tipo, autor, google_books_id, isbn, portada_url, id_autor, contenido_url, ' +
   'fecha_publicacion_original, estado, idioma, editorial_texto, fragmento, ' +
-  'perfil_publico, etiquetas'
+  'perfil_publico, etiquetas, wikidata_id, cantidad_ediciones'
 
 /** Error de dominio: mensaje ya listo para mostrarle al usuario. */
 export class CatalogoError extends Error {
@@ -84,7 +91,7 @@ export class CatalogoError extends Error {
  * consulta siempre se aborta, y si eso se toma por un fallo real el catálogo
  * muestra un error apenas se abre, sin que nadie haya buscado nada.
  */
-function fueCancelada(error, signal) {
+export function fueCancelada(error, signal) {
   return (
     Boolean(signal?.aborted) ||
     error?.name === 'AbortError' ||
@@ -94,13 +101,13 @@ function fueCancelada(error, signal) {
 }
 
 /** Error de cancelación con la forma que espera quien llama (`name === 'AbortError'`). */
-function errorDeCancelacion() {
+export function errorDeCancelacion() {
   const cancelado = new Error('Consulta cancelada')
   cancelado.name = 'AbortError'
   return cancelado
 }
 
-function traducirErrorSupabase(error, accion) {
+export function traducirErrorSupabase(error, accion) {
   // Sin conexión o con las variables VITE_SUPABASE_* mal cargadas, supabase-js
   // devuelve un TypeError de fetch sin código.
   if (!error?.code && /fetch|network/i.test(error?.message ?? '')) {
@@ -160,6 +167,11 @@ export function normalizarObra(fila) {
     // null para libros: su autoria es texto, no un usuario de la plataforma.
     perfilAutorPublico: fila.perfil_publico ?? null,
     etiquetas: fila.etiquetas ?? [],
+    // Identidad de la obra (agrupa sus ediciones) y cuántas tiene el catálogo.
+    // isbn, portadaUrl, editorial y googleBooksId son los de la edición
+    // principal: la vista elige una (ver database/obra_ediciones.sql).
+    wikidataId: fila.wikidata_id ?? null,
+    cantidadEdiciones: fila.cantidad_ediciones ?? 0,
   }
 }
 
@@ -176,6 +188,19 @@ function unoSolo(valor) {
 /** Escapa los comodines de LIKE para que un `%` tipeado no barra todo el catálogo. */
 function escaparLike(texto) {
   return texto.replace(/[\\%_]/g, '\\$&')
+}
+
+// Tope de palabras del buscador: cada una suma un filtro a la consulta.
+const PALABRAS_MAXIMAS = 6
+
+/**
+ * Patrón ilike para un filtro or() de PostgREST. Va entre comillas para que
+ * comas, puntos o paréntesis del texto no rompan la sintaxis; el comodín es
+ * `*` (equivale a %), así que un asterisco tipeado se descarta.
+ */
+function patronParaOr(palabra) {
+  const escapada = escaparLike(palabra.replace(/\*/g, '')).replace(/["\\]/g, '\\$&')
+  return `"*${escapada}*"`
 }
 
 function aplicarOrden(consulta, orden, direccion) {
@@ -211,8 +236,7 @@ function aplicarOrden(consulta, orden, direccion) {
  * @returns {Promise<{obras: Array, total: number}>}
  */
 export async function buscarObras({
-  titulo = '',
-  autor = '',
+  texto = '',
   genero = '',
   tipo = TIPO_OBRA.TODOS,
   orden = ORDEN.TITULO,
@@ -221,17 +245,45 @@ export async function buscarObras({
   porPagina = RESULTADOS_POR_PAGINA,
   signal,
 } = {}) {
-  const tituloBuscado = titulo.trim()
-  const autorBuscado = autor.trim()
+  // Buscador único de título o autor: cada palabra tiene que aparecer en uno
+  // de los dos ("rayuela cortázar" encuentra Rayuela de Julio Cortázar).
+  // Se corta en espacios y signos: "garcía, soledad" o «el "túnel"» buscan
+  // las palabras, no la coma ni las comillas.
+  const palabras = texto.split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, PALABRAS_MAXIMAS)
 
-  let consulta = supabase.from(VISTA).select(CAMPOS_VISTA, { count: 'exact' })
-
-  if (tituloBuscado) {
-    consulta = consulta.ilike('titulo', `%${escaparLike(tituloBuscado)}%`)
+  const filtros = { palabras, genero, tipo, orden, direccion, pagina, porPagina, signal }
+  try {
+    return await consultarObras({ ...filtros, sinTildes: true })
+  } catch (error) {
+    // Las columnas normalizadas las agrega database/busqueda_sin_tildes.sql.
+    // Si la base todavía no las tiene (42703), se busca como antes, sensible
+    // a tildes, en lugar de dejar el catálogo sin resultados.
+    if (error.cause?.code !== '42703') throw error
+    return consultarObras({ ...filtros, sinTildes: false })
   }
+}
 
-  if (autorBuscado) {
-    consulta = consulta.ilike('autor', `%${escaparLike(autorBuscado)}%`)
+/** Saca las tildes y pasa a minúsculas, igual que fn_normalizar_busqueda. */
+function normalizarBusqueda(texto) {
+  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+async function consultarObras({ palabras, genero, tipo, orden, direccion, pagina, porPagina, signal, sinTildes }) {
+  let consulta = supabase
+    .from(VISTA)
+    .select(CAMPOS_VISTA, { count: 'exact' })
+    // Un libro sin portada no se muestra en el catálogo. Los escritos de la
+    // comunidad no tienen portada_url (usan una generada) y siempre se ven.
+    // Va en la consulta, no después, para que el total y las páginas cuadren.
+    .or('tipo.neq.libro,portada_url.not.is.null')
+
+  // Varios or() se combinan con AND en PostgREST (y con el de la portada).
+  // titulo_busqueda y autor_busqueda vienen sin tildes ni mayúsculas: lo
+  // tipeado se normaliza igual, así "sabato" encuentra "Sábato".
+  const [columnaTitulo, columnaAutor] = sinTildes ? ['titulo_busqueda', 'autor_busqueda'] : ['titulo', 'autor']
+  for (const palabra of palabras) {
+    const patron = patronParaOr(sinTildes ? normalizarBusqueda(palabra) : palabra)
+    consulta = consulta.or(`${columnaTitulo}.ilike.${patron},${columnaAutor}.ilike.${patron}`)
   }
 
   if (genero) {
@@ -331,37 +383,13 @@ export async function obtenerPerfilActual({ signal } = {}) {
   return { id: data.id_usuario, tipo: data.tipo_usuario, estado: data.estado }
 }
 
-/** Listas personales del usuario, sin la reservada de favoritos. */
-export async function obtenerListasDelUsuario({ signal } = {}) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return []
+// Las listas personales (CU06a y CU06b) viven en listasApi.js.
 
-  let consulta = supabase
-    .from('lista_personal')
-    .select('id_lista, nombre')
-    .eq('id_usuario', user.id)
-    .neq('nombre', LISTA_FAVORITOS)
-    .order('nombre')
-
-  if (signal) consulta = consulta.abortSignal(signal)
-
-  const { data, error } = await consulta
-  if (error) return []
-  return (data ?? []).map((fila) => ({ id: fila.id_lista, nombre: fila.nombre }))
-}
-
-/** Agrega la obra a una lista existente. Silencioso si ya estaba (PK duplicada). */
-export async function agregarObraALista(idLista, idObra) {
-  const { error } = await supabase.from('lista_obra').insert({ id_lista: idLista, id_obra: idObra })
-  if (error && error.code !== '23505') {
-    throw traducirErrorSupabase(error, 'agregar la obra a la lista')
-  }
-}
-
-/** CU04 — Alta de un ejemplar por parte de una biblioteca. */
-export async function registrarEjemplar({ idLibro, codigoInterno, ubicacion }) {
+/**
+ * CU04 — Alta de un ejemplar por parte de una biblioteca. El ejemplar es una
+ * copia física de una EDICIÓN concreta (ejemplar.id_edicion), no de la obra.
+ */
+export async function registrarEjemplar({ idEdicion, codigoInterno, ubicacion }) {
   const {
     data: { user },
   } = await supabase.auth.getUser()
@@ -369,7 +397,7 @@ export async function registrarEjemplar({ idLibro, codigoInterno, ubicacion }) {
 
   const { error } = await supabase.from('ejemplar').insert({
     id_biblioteca: user.id,
-    id_libro: idLibro,
+    id_edicion: idEdicion,
     codigo_interno: codigoInterno.trim(),
     ubicacion: ubicacion?.trim() || null,
   })
@@ -377,6 +405,9 @@ export async function registrarEjemplar({ idLibro, codigoInterno, ubicacion }) {
   // UNIQUE (id_biblioteca, codigo_interno)
   if (error?.code === '23505') {
     throw new CatalogoError('Ya tenés un ejemplar con ese código interno.')
+  }
+  if (error?.code === '23503') {
+    throw new CatalogoError('Esa edición ya no está en el catálogo. Recargá la página.')
   }
   if (error) throw traducirErrorSupabase(error, 'registrar el ejemplar')
 }
@@ -543,7 +574,8 @@ async function relacionadasExternas(obra, locales, faltan, signal) {
     }
 
     return resultados
-      .filter((v) => !catalogadas.has(v.googleBooksId) && !esRepetida(v))
+      // Sin portada no se muestran, igual que en el catálogo.
+      .filter((v) => v.portadaUrl && !catalogadas.has(v.googleBooksId) && !esRepetida(v))
       .slice(0, faltan)
       // Se conserva el volumen original: la ficha lo recibe por el state del
       // enlace y no tiene que volver a pedirlo ni perder la fusión de ediciones.
@@ -914,7 +946,8 @@ export async function buscarCatalogadosPorGoogleIds(googleBooksIds, { signal } =
   const ids = [...new Set((googleBooksIds ?? []).filter(Boolean))]
   if (ids.length === 0) return new Map()
 
-  let consulta = supabase.from('libro').select('id_obra, google_books_id').in('google_books_id', ids)
+  // Cada edición guarda su propio id de Google (tabla edicion).
+  let consulta = supabase.from('edicion').select('id_obra, google_books_id').in('google_books_id', ids)
   if (signal) consulta = consulta.abortSignal(signal)
 
   const { data, error } = await consulta
@@ -932,71 +965,198 @@ function recortar(texto, maximo) {
   return limpio.length > maximo ? limpio.slice(0, maximo) : limpio
 }
 
-/**
- * Año de primera publicación de la obra.
- *
- * Se pregunta a Open Library, que modela la obra aparte de sus ediciones. La
- * respuesta se valida contra el título y el autor que ya conocemos, porque la
- * búsqueda devuelve el resultado más relevante sin garantizar que sea el mismo
- * libro. Si no hay coincidencia o la fuente no responde, se cae a la edición más
- * antigua que conoce Google, que es peor pero es algo.
- *
- * Exportada para poder reutilizarla al mostrar una obra que todavía no está en
- * el catálogo.
- */
-export async function resolverAnioPublicacion(volumen, { signal } = {}) {
-  try {
-    const candidato = await buscarPrimeraPublicacion(
-      { titulo: volumen.titulo, autor: volumen.autores?.[0] ?? volumen.autorTexto, isbn: volumen.isbn },
-      { signal },
-    )
+function anioComoNumero(valor) {
+  const anio = Number.parseInt(String(valor ?? '').slice(0, 4), 10)
+  return Number.isFinite(anio) && anio > 0 ? anio : null
+}
 
-    if (
-      candidato &&
-      esMismaObra(
-        { titulo: volumen.titulo, autor: volumen.autorTexto },
-        { titulo: candidato.titulo, autor: candidato.autor },
+/** Resultados ya resueltos en esta sesión: la ficha, el catálogo y el alta piden lo mismo. */
+const obrasResueltas = new Map()
+
+/**
+ * Datos de la OBRA detrás de un volumen de Google Books:
+ *   anio        año de primera publicación, como texto ("1844"), o null
+ *   wikidataId  identidad de la obra en Wikidata ("Q191838"), o null
+ *   tituloObra  título de la obra en castellano según Wikidata, o null
+ *
+ * El año sale de estas fuentes, en orden:
+ *
+ * Fuentes, en orden:
+ *   1. Wikidata: una entidad por obra, con la etiqueta en castellano y la fecha
+ *      de la publicación original. Es la única que resuelve bien las obras
+ *      traducidas ("El Conde de Montecristo" -> 1844).
+ *   2. Open Library: el candidato más relevante que coincide en título y autor
+ *      (o que salió por ISBN exacto). No el más antiguo: sus datos tienen
+ *      ediciones con años imposibles (el Quijote daba 1600).
+ *   3. La edición más antigua que conoce Google Books.
+ *
+ * Si Wikidata no responde (por ejemplo, 429 por límite de tasa) se usa igual
+ * el respaldo, pero no se guarda en caché: el próximo pedido vuelve a probar.
+ *
+ * Google funciona además como tope de las fuentes 2 y 3: una edición no puede
+ * ser anterior a la obra, así que un año posterior a la edición más antigua
+ * conocida está mal y se descarta. A Wikidata no se le aplica: cuando discrepa
+ * con Google, el dato malo suele ser el de la edición.
+ *
+ * Siempre devuelve solo el año: la fecha completa de una edición daría una
+ * precisión falsa sobre la obra.
+ */
+export async function resolverObraOriginal(volumen, { signal } = {}) {
+  const clave = `${tituloBaseDeObra(volumen.titulo)}|${volumen.autorTexto ?? ''}|${volumen.isbn ?? ''}`
+  if (obrasResueltas.has(clave)) return obrasResueltas.get(clave)
+
+  const obra = { titulo: volumen.titulo, autor: volumen.autorTexto }
+  const anioGoogle = anioComoNumero(volumen.fechaPublicacion)
+  let anio = null
+  let wikidata = null
+  let definitivo = true
+
+  try {
+    try {
+      wikidata = await buscarObraEnWikidata(obra, { signal })
+      anio = anioComoNumero(wikidata?.anio)
+    } catch (error) {
+      if (!(error instanceof WikidataNoDisponible)) throw error
+      definitivo = false
+    }
+
+    if (!anio) {
+      const candidatos = await buscarPublicaciones(
+        { titulo: volumen.titulo, autor: volumen.autores?.[0] ?? volumen.autorTexto, isbn: volumen.isbn },
+        { signal },
       )
-    ) {
-      return candidato.anio
+      // buscarPublicaciones devuelve primero los de ISBN y después por
+      // relevancia: el primero que coincide es el mejor candidato.
+      const elegido = candidatos.find(
+        (candidato) => candidato.porIsbn || esMismaObra(obra, candidato),
+      )
+      const anioOpenLibrary = anioComoNumero(elegido?.anio)
+      const opciones = [anioOpenLibrary, anioGoogle].filter(Boolean)
+      anio = opciones.length ? Math.min(...opciones) : null
     }
   } catch (error) {
     if (error.name === 'AbortError') throw error
-    // Dato accesorio: nunca debe impedir catalogar ni mostrar la obra.
+    // Dato accesorio: nunca debe impedir catalogar ni mostrar la obra. No se
+    // guarda en caché, para que un fallo pasajero no quede fijo en la sesión.
+    return {
+      anio: anioGoogle ? String(anioGoogle) : null,
+      wikidataId: null,
+      tituloObra: null,
+      idioma: null,
+      articuloWikipedia: null,
+    }
   }
 
-  return volumen.fechaPublicacion ?? null
+  const resultado = {
+    anio: anio ? String(anio) : null,
+    wikidataId: wikidata?.id ?? null,
+    tituloObra: wikidata?.titulo ?? null,
+    // Idioma original de la obra; el de la edición puede ser una traducción.
+    idioma: wikidata?.idioma ?? null,
+    articuloWikipedia: wikidata?.articulo ?? null,
+  }
+  if (definitivo) obrasResueltas.set(clave, resultado)
+  return resultado
+}
+
+/**
+ * Solo el año de primera publicación (ver resolverObraOriginal). Exportada
+ * para mostrar una obra que todavía no está en el catálogo.
+ */
+export async function resolverAnioPublicacion(volumen, { signal } = {}) {
+  return (await resolverObraOriginal(volumen, { signal })).anio
+}
+
+/**
+ * Sinopsis de respaldo para un libro sin sinopsis en castellano: la
+ * introducción de su artículo en Wikipedia, si Wikidata lo enlaza.
+ *
+ * Recibe un volumen o una obra del catálogo (usa titulo, autor/autorTexto e
+ * isbn). Solo para mostrar, con la fuente: no se guarda en la base (licencia
+ * CC BY-SA).
+ *
+ * @returns {Promise<{texto: string, url: string}|null>}
+ */
+export async function obtenerSinopsisDeRespaldo(obraOVolumen, { signal } = {}) {
+  const volumen = {
+    titulo: obraOVolumen.titulo,
+    autorTexto: obraOVolumen.autorTexto ?? obraOVolumen.autor ?? null,
+    autores: obraOVolumen.autores,
+    isbn: obraOVolumen.isbn ?? null,
+    fechaPublicacion: obraOVolumen.fechaPublicacion ?? null,
+  }
+  const { articuloWikipedia } = await resolverObraOriginal(volumen, { signal })
+  return obtenerIntroduccion(articuloWikipedia, { signal })
+}
+
+/** Parámetros de una edición tal como vino de Google, recortados al schema de `edicion`. */
+function datosDeEdicion(edicion) {
+  return {
+    googleBooksId: recortar(edicion.googleBooksId, 50),
+    titulo: recortar(edicion.titulo, 255),
+    isbn: recortar(edicion.isbn, 20),
+    editorial: recortar(edicion.editorial, 150),
+    anio: anioComoNumero(edicion.fechaPublicacion),
+    idioma: recortar(edicion.idioma, 10),
+    portadaUrl: recortar(edicion.portadaUrl, 500),
+    cantidadPaginas: edicion.cantidadPaginas > 0 ? edicion.cantidadPaginas : null,
+  }
 }
 
 /**
  * CU03 — Alta de un Libro al catálogo local desde un volumen de Google Books.
  *
- * Delega en la función fn_catalogar_libro (ver database/fn_catalogar_libro.sql):
- * `obra` no tiene policy de INSERT, y hacer los dos inserts por separado desde
- * el cliente no sería atómico.
+ * Delega en fn_catalogar_libro (ver database/obra_ediciones.sql), que separa
+ * la obra de sus ediciones:
+ *   - si la edición ya está (id de Google o ISBN) devuelve su obra;
+ *   - si la obra ya está (mismo wikidata_id) le suma la edición;
+ *   - si no, crea obra + libro + edición.
+ *
+ * Se guarda una edición real, nunca la ficha fundida del buscador: la más
+ * completa del grupo (portada, sinopsis, ISBN). Si el volumen que se ve en
+ * pantalla es otra edición, se suma también, para que su id de Google quede
+ * en el catálogo y la próxima búsqueda lo reconozca.
  *
  * @returns {Promise<number>} id_obra del libro catalogado (o del ya existente).
  */
 export async function catalogarLibro(volumen) {
-  const anioPublicacion = await resolverAnioPublicacion(volumen)
+  const ediciones = volumen.ediciones?.length ? volumen.ediciones : [volumen]
+  const principal = ediciones.reduce((a, b) => (puntajeDeVolumen(b) > puntajeDeVolumen(a) ? b : a))
+  const delVolumen = ediciones.find((e) => e.googleBooksId === volumen.googleBooksId) ?? principal
+  const edicion = datosDeEdicion(principal)
+  const obra = await resolverObraOriginal(volumen)
 
   const { data, error } = await supabase.rpc('fn_catalogar_libro', {
-    p_google_books_id: recortar(volumen.googleBooksId, 50),
-    p_titulo: recortar(volumen.titulo, 255) ?? 'Sin título',
+    p_google_books_id: edicion.googleBooksId,
+    // Título de la OBRA: el de Wikidata si se encontró ("El conde de
+    // Montecristo"), si no el del volumen. El de la edición va aparte.
+    p_titulo: recortar(obra.tituloObra ?? volumen.titulo, 255) ?? 'Sin título',
     p_autor_texto: recortar(volumen.autorTexto, 255),
     // Traducido antes de guardar: las categorías externas son BISAC, en inglés.
     // Guardar el valor crudo dejaba géneros "Fiction" conviviendo con "Novela"
     // y el filtro del catálogo mezclando dos idiomas.
     p_genero: recortar(generoDesdeCategorias(volumen.categorias), 100),
+    // La sinopsis es de la obra: se usa la mejor del grupo.
     p_sinopsis: volumen.sinopsis ?? null,
-    p_isbn: recortar(volumen.isbn, 20),
-    p_portada_url: recortar(volumen.portadaUrl, 500),
-    p_fecha_publicacion_original: recortar(anioPublicacion, 10),
-    p_idioma: recortar(volumen.idioma, 10),
-    p_editorial_texto: recortar(volumen.editorial, 150),
+    p_isbn: edicion.isbn,
+    p_portada_url: edicion.portadaUrl,
+    p_fecha_publicacion_original: recortar(obra.anio, 10),
+    // Idioma de la OBRA: el original si Wikidata lo sabe; si no, el del
+    // volumen (que puede ser el de una traducción). El de la edición va aparte.
+    p_idioma: recortar(obra.idioma ?? volumen.idioma, 10),
+    p_editorial_texto: edicion.editorial,
     // La primera categoría ya se usó como género; el resto quedan como etiquetas.
     p_etiquetas: (volumen.categorias ?? []).slice(1).map((c) => recortar(c, 60)).filter(Boolean),
+    p_wikidata_id: obra.wikidataId,
+    p_titulo_edicion: edicion.titulo,
+    p_anio_edicion: edicion.anio,
+    p_cantidad_paginas: edicion.cantidadPaginas,
   })
+
+  if (!error && delVolumen !== principal) {
+    // Accesorio: si falla, la obra ya quedó catalogada con su edición principal.
+    await agregarEdicion(data, delVolumen).catch(() => {})
+  }
 
   if (error) {
     // 42501 lo levanta la propia función cuando no hay sesión; 42883 es que
@@ -1018,9 +1178,121 @@ export async function catalogarLibro(volumen) {
   return data
 }
 
+// ---------------------------------------------------------------------------
+// Ediciones de una obra (tabla edicion, ver database/obra_ediciones.sql)
+// ---------------------------------------------------------------------------
+
+function normalizarEdicion(fila) {
+  return {
+    id: fila.id_edicion,
+    idObra: fila.id_obra,
+    googleBooksId: fila.google_books_id ?? null,
+    titulo: fila.titulo ?? null,
+    isbn: fila.isbn ?? null,
+    editorial: fila.editorial ?? null,
+    anio: fila.anio_edicion ?? null,
+    idioma: fila.idioma ?? null,
+    portadaUrl: fila.portada_url ?? null,
+    cantidadPaginas: fila.cantidad_paginas ?? null,
+  }
+}
+
+/** Texto corto que identifica una edición: "Debolsillo, 2007 · ISBN 978…". */
+export function describirEdicion(edicion) {
+  const partes = [edicion.editorial, edicion.anio].filter(Boolean).join(', ')
+  return [partes || 'Edición sin datos de editorial', edicion.isbn && `ISBN ${edicion.isbn}`]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** Ediciones catalogadas de una obra, de la más antigua a la más nueva. */
+export async function obtenerEdicionesDeObra(idObra, { signal } = {}) {
+  let consulta = supabase
+    .from('edicion')
+    .select(
+      'id_edicion, id_obra, google_books_id, titulo, isbn, editorial, anio_edicion, idioma, portada_url, cantidad_paginas',
+    )
+    .eq('id_obra', idObra)
+    .order('anio_edicion', { ascending: true, nullsFirst: false })
+    .order('id_edicion')
+
+  if (signal) consulta = consulta.abortSignal(signal)
+
+  const { data, error } = await consulta
+  if (error) {
+    if (fueCancelada(error, signal)) throw errorDeCancelacion()
+    throw traducirErrorSupabase(error, 'cargar las ediciones')
+  }
+  return (data ?? []).map(normalizarEdicion)
+}
+
 /**
- * CU04 — Disponibilidad en bibliotecas. Solo aplica a Libros: `ejemplar.id_libro`
- * referencia `libro(id_obra)`, los Escritos no tienen copias físicas.
+ * Otras ediciones de la obra en Google Books, que todavía no están en el
+ * catálogo. Sin filtro de idioma: las traducciones también son ediciones.
+ * Se descartan las que no coinciden en título y autor, y las repetidas por
+ * id de Google o ISBN.
+ */
+export async function buscarOtrasEdiciones(obra, edicionesCatalogadas, { signal } = {}) {
+  const autor = obra.autor?.split(',')[0]?.trim()
+  const termino = [`intitle:"${obra.titulo}"`, autor && `inauthor:"${autor}"`].filter(Boolean).join(' ')
+
+  const { resultados } = await buscarVolumenes(termino, {
+    maxResultados: 40,
+    agrupar: false,
+    idioma: null,
+    signal,
+  })
+
+  const vistosId = new Set(edicionesCatalogadas.map((e) => e.googleBooksId).filter(Boolean))
+  const vistosIsbn = new Set(edicionesCatalogadas.map((e) => e.isbn).filter(Boolean))
+  const otras = []
+  for (const volumen of resultados) {
+    if (!esMismaObra({ titulo: obra.titulo, autor: obra.autor }, { titulo: volumen.titulo, autor: volumen.autorTexto })) continue
+    // Sin portada no se listan: no se distinguen de un vistazo.
+    if (!volumen.portadaUrl) continue
+    if (vistosId.has(volumen.googleBooksId) || (volumen.isbn && vistosIsbn.has(volumen.isbn))) continue
+    vistosId.add(volumen.googleBooksId)
+    if (volumen.isbn) vistosIsbn.add(volumen.isbn)
+    otras.push(volumen)
+  }
+  // Primero las más completas: con portada e ISBN son más fáciles de reconocer.
+  return otras.sort((a, b) => puntajeDeVolumen(b) - puntajeDeVolumen(a)).slice(0, 12)
+}
+
+/**
+ * Suma a un libro catalogado una edición de Google Books (fn_agregar_edicion,
+ * idempotente). Devuelve el id_edicion.
+ */
+export async function agregarEdicion(idObra, volumen) {
+  const edicion = datosDeEdicion(volumen)
+  const { data, error } = await supabase.rpc('fn_agregar_edicion', {
+    p_id_obra: idObra,
+    p_google_books_id: edicion.googleBooksId,
+    p_titulo: edicion.titulo,
+    p_isbn: edicion.isbn,
+    p_editorial: edicion.editorial,
+    p_anio_edicion: edicion.anio,
+    p_idioma: edicion.idioma,
+    p_portada_url: edicion.portadaUrl,
+    p_cantidad_paginas: edicion.cantidadPaginas,
+  })
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new CatalogoError('Esa edición ya está asociada a otra obra del catálogo.', { cause: error })
+    }
+    if (error.code === '42501') {
+      throw new CatalogoError('Necesitás una cuenta activa para agregar ediciones.', { cause: error })
+    }
+    throw traducirErrorSupabase(error, 'agregar la edición')
+  }
+  return data
+}
+
+/**
+ * CU04 — Disponibilidad en bibliotecas. Solo aplica a Libros: cada ejemplar es
+ * de una edición (`ejemplar.id_edicion`), y la ficha suma los de todas las
+ * ediciones de la obra. Los Escritos no tienen copias físicas.
  *
  * Trae el nombre de cada biblioteca, no solo el conteo: saber *dónde* hay una
  * copia es el dato útil de la ficha. El join se apoya en la policy
@@ -1028,11 +1300,13 @@ export async function catalogarLibro(volumen) {
  *
  * @returns {Promise<{total, disponibles, prestados, bibliotecas: Array}>}
  */
-export async function obtenerDisponibilidad(idLibro, { signal } = {}) {
+export async function obtenerDisponibilidad(idObra, { signal } = {}) {
   let consulta = supabase
     .from('ejemplar')
-    .select('id_ejemplar, estado, ubicacion, id_biblioteca, biblioteca ( nombre, direccion )')
-    .eq('id_libro', idLibro)
+    .select(
+      'id_ejemplar, estado, ubicacion, id_biblioteca, biblioteca ( nombre, direccion ), edicion!inner ( id_obra, editorial, anio_edicion, isbn )',
+    )
+    .eq('edicion.id_obra', idObra)
 
   if (signal) consulta = consulta.abortSignal(signal)
 
@@ -1058,9 +1332,17 @@ export async function obtenerDisponibilidad(idLibro, { signal } = {}) {
       total: 0,
       disponibles: 0,
       ubicaciones: [],
+      ediciones: [],
     }
 
     entrada.total += 1
+    // Qué ediciones tiene cada biblioteca: útil cuando la obra tiene varias
+    // (una traducción, una edición anotada).
+    const edicion = unoSolo(ejemplar.edicion)
+    if (edicion) {
+      const texto = describirEdicion({ editorial: edicion.editorial, anio: edicion.anio_edicion, isbn: edicion.isbn })
+      if (!entrada.ediciones.includes(texto)) entrada.ediciones.push(texto)
+    }
     if (ejemplar.estado === 'disponible') {
       entrada.disponibles += 1
       if (ejemplar.ubicacion && !entrada.ubicaciones.includes(ejemplar.ubicacion)) {

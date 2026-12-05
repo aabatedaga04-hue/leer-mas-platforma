@@ -8,8 +8,8 @@
  *     formulario de alta si todavía no reseñó;
  *   - la lista de reseñas de la comunidad, más recientes primero y paginada.
  *
- * CU01 todavía no está conectado a Supabase Auth: sin sesión, `perfil` es null
- * y el componente muestra la lista con una invitación a iniciar sesión.
+ * La sesión y el perfil llegan por props desde FichaObra: sin sesión, `perfil`
+ * es null y el componente muestra la lista con una invitación a iniciar sesión.
  *
  * Obra no catalogada (ficha /obra/externa/:googleBooksId): no hay reseñas que
  * listar, pero un lector puede reseñarla igual. Al publicar, primero se
@@ -18,7 +18,8 @@
  * reseña sobre ese id y por último `onCatalogadaConResena(id)` lleva a la
  * ficha real. Si la reseña falla después de catalogar, la obra queda en el
  * catálogo (igual que con el botón "Agregar al catálogo") y reintentar es
- * seguro porque catalogar de nuevo devuelve el mismo id.
+ * seguro porque catalogar de nuevo devuelve el mismo id. Catalogar es un
+ * detalle interno: ningún aviso ni error le menciona el catálogo al lector.
  *
  * Reglas de la base que el cliente refleja para no ofrecer acciones que van a
  * fallar: solo reseña una cuenta `lector_escritor` activa, una vez por obra
@@ -83,7 +84,7 @@ function SelectorEstrellas({ valor, onCambio, deshabilitado, idError }) {
   return (
     <fieldset disabled={deshabilitado} aria-describedby={idError}>
       <legend className="mb-1 text-sm text-slate-300">
-        Tu calificación <span className="text-slate-500">(obligatoria)</span>
+        Tu calificación
       </legend>
       <div className="flex items-center gap-3">
         <div className="flex" onMouseLeave={() => setResaltado(0)}>
@@ -420,8 +421,17 @@ export default function ResenasObras({
 
   const guardar = async ({ calificacion, comentario }) => {
     // ---- Obra no catalogada: catalogar y reseñar en un paso ----
+    // Catalogar es interno: el lector no ve ninguna mención al catálogo, ni en
+    // los avisos ni en los errores (el mensaje original queda en `cause`).
     if (!estaCatalogada) {
-      const idNuevo = await onCatalogar()
+      let idNuevo
+      try {
+        idNuevo = await onCatalogar()
+      } catch (fallo) {
+        throw new Error('No pudimos publicar tu reseña. Intentá de nuevo en un momento.', {
+          cause: fallo,
+        })
+      }
       try {
         await guardarResena({ idObra: idNuevo, calificacion, comentario })
       } catch (fallo) {
@@ -434,7 +444,7 @@ export default function ResenasObras({
         }
         throw fallo
       }
-      onCatalogadaConResena?.(idNuevo, '¡Gracias! Agregamos la obra al catálogo y publicamos tu reseña.')
+      onCatalogadaConResena?.(idNuevo, '¡Gracias! Tu reseña ya está publicada.')
       return
     }
 
@@ -711,14 +721,6 @@ export default function ResenasObras({
         )}
       </div>
 
-      {/* Obra no catalogada: se avisa qué va a pasar al reseñar, para que
-          catalogarla no sea un efecto sorpresa. */}
-      {!estaCatalogada && puedeResenar && (
-        <p className="text-xs text-slate-500">
-          Esta obra todavía no está en el catálogo de LEER+. Al publicar tu reseña la agregamos
-          automáticamente.
-        </p>
-      )}
 
       {/* ---- Participación del usuario ---- */}
       {renderParticipacion()}
