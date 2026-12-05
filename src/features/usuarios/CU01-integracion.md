@@ -66,6 +66,14 @@ http://127.0.0.1:5173/restablecer-contrasena
 
 Al revisar el remoto se constató que el PR #3 ya fue integrado por fuera de esta sesión en `8f10e9e`, incluyendo CU01 hasta `897b576`. Por eso las auditorías posteriores y la corrección de verificación se trasladaron a `feature/cu01-verificacion-correo`, creada desde ese `main` actualizado. No se revirtió ni modificó `main`. Estas correcciones requieren un PR nuevo en borrador y revisión del equipo; la integración previa no equivale a haber completado la matriz remota ni SMTP.
 
+### Ingreso, persistencia y comienzo de recuperación — 5 de diciembre de 2026
+
+- El usuario confirmó que ingresó con su contraseña y llegó al catálogo. Se comprobó en Chrome la ruta `/catalogo`, el rol Lector-Escritor y el control de salida. Al recargar, la cuenta continuó autenticada y el catálogo volvió a mostrarse.
+- La salida mediante **Salir** retiró los controles de cuenta y mostró **Ingresar / Registrarse**. No se probó con esto la revocación de una segunda sesión en otro dispositivo ni todas las rutas protegidas.
+- Se solicitó recuperación desde la interfaz con el Gmail autorizado. La operación terminó sin error y mostró la respuesta genérica prevista. La recepción, uso del enlace y guardado de una nueva contraseña quedan pendientes de la intervención del usuario; no se pidió ni registró su contraseña.
+- Observación para la auditoría de datos: la cabecera mostró el correo en vez del alias. Falta comprobar los datos persistidos del perfil y su presentación; no se atribuye todavía a una causa de interfaz o base.
+- Continúan pendientes remitente/SMTP y publicación de las plantillas en español, política exacta de contraseña en Auth y el resto de la matriz remota. El seguimiento de estas correcciones es el PR #4.
+
 ## Contratos de integración
 
 - `App.jsx` conecta la sesión y las rutas; se conserva el catálogo y la ficha del `main` actualizado. No se incluyen vistas, scripts ni datos ficticios de CU02.
