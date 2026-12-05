@@ -32,6 +32,25 @@ Para esta base se preparó `database/cu01_actualizacion_version_previa.sql`: apl
 - Estas comprobaciones validan el gateway y las primeras validaciones del handler; no sustituyen el registro completo con correo real, acceso a datos y carga de los dos PDF.
 - Continúan pendientes la configuración de Auth/correos, las pruebas reales de la matriz y la revisión del equipo. El PR permanece en borrador y `main` no se modificó.
 
+### Auditoría de Auth y pruebas iniciales — 5 de diciembre de 2026
+
+- Sesión comprobada de `francoipinciroli` en `leer-mas-db`. Registro por correo y confirmación de email habilitados; acceso anónimo y vinculación manual de identidades deshabilitados.
+- Se guardó el mínimo acordado de **8 caracteres** en el proveedor Email; el panel confirmó `Successfully updated settings`. El selector de requisitos no ofrece la combinación acordada sin exigir también un dígito: no se agregó esa exigencia sin una decisión de producto. La validación exacta del servidor sigue pendiente; el frontend y el registro institucional mantienen la regla acordada.
+- Hallazgo: Site URL todavía es `http://localhost:3000` y la lista de retorno está vacía. Se prepararon, sin guardarlas, las cuatro rutas exactas de verificación y recuperación de abajo, pendientes de confirmación específica por tratarse de destinos de autenticación. La propuesta cambia Site URL a `http://localhost:5173` y no autoriza comodines ni otros dominios.
+- SMTP personalizado deshabilitado. El panel indica que se usan las plantillas predeterminadas y exige configurar SMTP para editar asunto/cuerpo. El servicio integrado limita destinatarios al equipo y tiene cuota reducida; no se considera un envío apto para usuarios generales. Falta definir el correo autorizado del probador o el servicio SMTP del equipo; no se solicitaron ni versionaron credenciales.
+- Pruebas remotas con cliente público, sin crear cuentas: ajustes de Auth correctos; consultas anónimas de `usuario` y `documento_solicitud_rol` devuelven cero filas; `fn_finalizar_registro_institucional` rechaza el rol anónimo con `42501`; consulta de disponibilidad de un alias de prueba correcta.
+- Pruebas de interfaz contra Supabase: ingresar un correo ficticio inexistente muestra en español la invitación a registrarse; abrir recuperación sin enlace muestra el estado inválido y permite solicitar uno nuevo. Estos resultados no validan todavía login de una cuenta real, entrega de email, cambio de clave ni permisos entre dos cuentas autenticadas.
+- Servidor de esta rama preparado en `http://127.0.0.1:5173/ingresar`. Se reutilizó el `.env.local` ignorado por Git del repositorio original; no se cambiaron ni expusieron claves.
+
+Rutas propuestas pendientes de aplicar:
+
+```text
+http://localhost:5173/verificar-correo
+http://localhost:5173/restablecer-contrasena
+http://127.0.0.1:5173/verificar-correo
+http://127.0.0.1:5173/restablecer-contrasena
+```
+
 ## Contratos de integración
 
 - `App.jsx` conecta la sesión y las rutas; se conserva el catálogo y la ficha del `main` actualizado. No se incluyen vistas, scripts ni datos ficticios de CU02.
