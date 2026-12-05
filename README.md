@@ -46,7 +46,7 @@ Para el CU01, configurar en Supabase Auth:
 - Confirmación de correo habilitada.
 - URLs locales permitidas: `http://localhost:5173/**` y `http://127.0.0.1:5173/**`.
 - URLs de recuperación locales: `http://localhost:5173/restablecer-contrasena` y `http://127.0.0.1:5173/restablecer-contrasena`.
-- Contraseña mínima del servidor de al menos 8 caracteres. La aplicación además exige una mayúscula, una minúscula y un carácter especial.
+- Contraseña: mínimo 8 caracteres, mayúscula A-Z, minúscula a-z, número 0-9 y símbolo ASCII. Configurar en Supabase el preset correspondiente y mantenerlo igual en la web y la función institucional. Ver `src/features/usuarios/CU01-politica-contrasenas.md`.
 
 El registro consulta el catálogo público de CountriesNow para ofrecer países, prefijos telefónicos y localidades normalizadas. No requiere una clave adicional y muestra un error recuperable si el servicio no está disponible.
 

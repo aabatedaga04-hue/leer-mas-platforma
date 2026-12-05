@@ -1,5 +1,7 @@
 # CU01 — Contrato de integración para el equipo
 
+**Definición actual de contraseña:** mínimo 8, mayúscula, minúscula, número y símbolo, según la revisión del usuario del 5 de diciembre de 2026. Reemplaza el acuerdo anterior sin número que aparece en el historial de auditoría. Ver `CU01-politica-contrasenas.md` para configuración y límites. SMTP, remitente e idioma de los correos siguen expresamente pendientes.
+
 La implementación de interfaz y estado de sesión pertenece a `src/features/usuarios/`. `src/App.jsx` conserva su función de orquestador: conecta el proveedor de sesión, agrega las rutas de CU01 y muestra la navegación según estado/rol. `src/main.jsx`, `src/supabaseClient.js` y `database/schema_LEER_supabase.sql` permanecen iguales a `main`.
 
 ## Excepciones compartidas que requieren revisión
@@ -31,6 +33,67 @@ Para esta base se preparó `database/cu01_actualizacion_version_previa.sql`: apl
 - Seis comprobaciones HTTP remotas aprobadas, sin credenciales ni creación de cuentas/documentos: `OPTIONS` local 200; método GET rechazado con 405; formulario sin datos 400; origen ajeno 403; JSON inválido 400 y correo inválido 400. CORS devuelve el origen local permitido y los errores del handler están en español. Se comprobaron `localhost:5173` y `127.0.0.1:5173`.
 - Estas comprobaciones validan el gateway y las primeras validaciones del handler; no sustituyen el registro completo con correo real, acceso a datos y carga de los dos PDF.
 - Continúan pendientes la configuración de Auth/correos, las pruebas reales de la matriz y la revisión del equipo. El PR permanece en borrador y `main` no se modificó.
+
+### Auditoría de Auth y pruebas iniciales — 5 de diciembre de 2026
+
+- Sesión comprobada de `francoipinciroli` en `leer-mas-db`. Registro por correo y confirmación de email habilitados; acceso anónimo y vinculación manual de identidades deshabilitados.
+- Se guardó el mínimo acordado de **8 caracteres** en el proveedor Email; el panel confirmó `Successfully updated settings`. El selector de requisitos no ofrece la combinación acordada sin exigir también un dígito: no se agregó esa exigencia sin una decisión de producto. La validación exacta del servidor sigue pendiente; el frontend y el registro institucional mantienen la regla acordada.
+- Hallazgo inicial corregido con confirmación expresa del usuario: se cambió Site URL de `http://localhost:3000` a `http://localhost:5173` y se guardaron las cuatro rutas exactas de verificación y recuperación de abajo. Supabase confirmó el alta de cuatro URLs; tras recargar el panel se comprobaron tanto Site URL como la lista completa. No se autorizaron comodines ni otros dominios.
+- SMTP personalizado deshabilitado. El panel indica que se usan las plantillas predeterminadas y exige configurar SMTP para editar asunto/cuerpo. El servicio integrado limita destinatarios al equipo y tiene cuota reducida; no se considera un envío apto para usuarios generales. Se comprobó en Team que el Hotmail autorizado por el usuario no es miembro y su cuenta del equipo usa un Gmail. Se solicitó autorización para enviar pruebas a ese otro destinatario o definir SMTP; todavía no se enviaron correos. No se agregaron miembros ni se ampliaron permisos para evitar esta restricción. No se solicitaron ni versionaron credenciales ni direcciones privadas del probador.
+- Pruebas remotas con cliente público, sin crear cuentas: ajustes de Auth correctos; consultas anónimas de `usuario` y `documento_solicitud_rol` devuelven cero filas; `fn_finalizar_registro_institucional` rechaza el rol anónimo con `42501`; consulta de disponibilidad de un alias de prueba correcta.
+- Pruebas de interfaz contra Supabase: ingresar un correo ficticio inexistente muestra en español la invitación a registrarse; abrir recuperación sin enlace muestra el estado inválido y permite solicitar uno nuevo. Estos resultados no validan todavía login de una cuenta real, entrega de email, cambio de clave ni permisos entre dos cuentas autenticadas.
+- Servidor de esta rama preparado en `http://127.0.0.1:5173/ingresar`. Se reutilizó el `.env.local` ignorado por Git del repositorio original; no se cambiaron ni expusieron claves.
+
+Rutas aplicadas y verificadas:
+
+```text
+http://localhost:5173/verificar-correo
+http://localhost:5173/restablecer-contrasena
+http://127.0.0.1:5173/verificar-correo
+http://127.0.0.1:5173/restablecer-contrasena
+```
+
+### Primer registro real e incidente de verificación — 5 de diciembre de 2026
+
+- Se comprobó que el Gmail autorizado aún no tenía cuenta de aplicación. El usuario completó personalmente sus datos, contraseña y aceptación de políticas. La interfaz aceptó el alta y el usuario confirmó la recepción del correo predeterminado de Supabase, en inglés.
+- Al abrir un enlace, la URL de retorno informó `access_denied` / `otp_expired`. Se inspeccionaron únicamente los códigos de error; no se guardaron tokens ni URLs con credenciales. En Auth, la cuenta figura creada a las 12:22 y **confirmada con último inicio de sesión a las 12:28** (hora argentina). Esto comprueba la confirmación, pero no un recorrido satisfactorio en el catálogo.
+- El plazo real es **3600 segundos**. El aumento propuesto a 7200 no se guardó y se descartó del formulario. El incidente ocurrió dentro de la hora; `otp_expired` también puede indicar un enlace inválido o usado. No se identificó quién o qué produjo la primera utilización: un escáner es una posibilidad, no una causa demostrada. No atribuir el incidente a un vencimiento temporal ni cerrarlo únicamente aumentando el plazo.
+- Se corrigió `VerificarCorreo`: distingue los errores del enlace de los de carga del perfil, explica el uso único, ofrece ingreso y reenvío sin repetir el registro, mantiene respuesta genérica y aplica espera de 60 segundos entre reenvíos desde esa vista. Solo anuncia correo verificado cuando la sesión de Auth indica confirmación y existe un perfil cargado.
+- Se preparó la confirmación mediante `token_hash` y tipo fijo `email`: requiere un clic explícito en la página, retira el hash de la barra antes de llamar a `verifyOtp` y conserva compatibilidad con los correos antiguos. La nueva plantilla de registro utiliza este recorrido para reducir el consumo anticipado por previsualización. Su entrega real queda pendiente de configurar SMTP y publicar la plantilla.
+- `correos/` contiene los cuerpos HTML y asuntos en español de registro y recuperación, con identidad de LEER+, además del instructivo de publicación. El usuario confirmó que **todavía no existen remitente ni proveedor SMTP** y pidió dejar su creación pendiente. No se publicaron las plantillas ni se cambió el remitente actual; tampoco se creó un servicio o dominio en nombre del equipo.
+- Validación posterior al cambio: **53 pruebas**, lint y build correctos (solo avisos preexistentes). En navegador se revisaron ambas plantillas, la pantalla del enlace fallido y el recorrido de un token ficticio: no se consume al abrir, se rechaza al confirmar y se retira de la URL. No se enviaron correos adicionales ni se modificó la cuenta para estas comprobaciones.
+- Pendientes: probar ingreso normal a la cuenta confirmada, cargar su perfil y navegar al catálogo; completar recuperación y demás matriz remota; crear SMTP/remitente y comprobar correos en español; resolver política exacta de contraseña sin número obligatorio; revisión del equipo.
+
+### Coordinación de GitHub después de la integración previa
+
+Al revisar el remoto se constató que el PR #3 ya fue integrado por fuera de esta sesión en `8f10e9e`, incluyendo CU01 hasta `897b576`. Por eso las auditorías posteriores y la corrección de verificación se trasladaron a `feature/cu01-verificacion-correo`, creada desde ese `main` actualizado. No se revirtió ni modificó `main`. Estas correcciones requieren un PR nuevo en borrador y revisión del equipo; la integración previa no equivale a haber completado la matriz remota ni SMTP.
+
+### Ingreso, persistencia y comienzo de recuperación — 5 de diciembre de 2026
+
+- El usuario confirmó que ingresó con su contraseña y llegó al catálogo. Se comprobó en Chrome la ruta `/catalogo`, el rol Lector-Escritor y el control de salida. Al recargar, la cuenta continuó autenticada y el catálogo volvió a mostrarse.
+- La salida mediante **Salir** retiró los controles de cuenta y mostró **Ingresar / Registrarse**. No se probó con esto la revocación de una segunda sesión en otro dispositivo ni todas las rutas protegidas.
+- Se solicitó recuperación desde la interfaz con el Gmail autorizado. La operación terminó sin error y mostró la respuesta genérica prevista. La recepción, uso del enlace y guardado de una nueva contraseña quedan pendientes de la intervención del usuario; no se pidió ni registró su contraseña.
+- Observación para la auditoría de datos: la cabecera mostró el correo en vez del alias. Falta comprobar los datos persistidos del perfil y su presentación; no se atribuye todavía a una causa de interfaz o base.
+- Continúan pendientes remitente/SMTP y publicación de las plantillas en español, política exacta de contraseña en Auth y el resto de la matriz remota. El seguimiento de estas correcciones es el PR #4.
+
+### Recuperación informada y bloqueo de publicación del idioma — 5 de diciembre de 2026
+
+- El usuario informó que recibió el correo de recuperación y que el recorrido para cambiar la contraseña funcionó. El contenido real siguió llegando en inglés. No se da por probado todavía el rechazo de la contraseña anterior ni la revocación en una segunda sesión.
+- Se volvió a revisar Auth > Emails > Templates y, esta vez, el menú de opciones adicionales. Con el servicio predeterminado del plan actual, el panel exige SMTP para editar asunto/cuerpo; el menú ofrece Pro para personalizar manteniendo el envío de Supabase o un Send Email hook para un flujo propio. No se encontró un selector de idioma ni una edición habilitada que permita publicar ahora los HTML sin resolver ese prerrequisito.
+- Las plantillas de `correos/` continúan preparadas y sin publicar. La recuperación funcional no implica que el idioma esté corregido. No se activó Pro, no se creó un proveedor, no se copiaron credenciales y no se modificó el remitente.
+- Se pidió aclarar si el equipo quiere adelantar SMTP para resolver el idioma ahora o conservar ambos pendientes, respetando la decisión previa de posponer la creación del servicio.
+
+### Auditoría de datos y cierre de la política de contraseña — 5 de diciembre de 2026
+
+- El usuario volvió a confirmar que SMTP, remitente e idioma permanecen pendientes. Después de revisar la incompatibilidad de la regla anterior, rechazó la propuesta de 15 caracteres y optó por **8 con número**, conservando mayúscula, minúscula y símbolo.
+- Consulta de solo lectura de la cuenta autorizada: perfil y subtipo existentes, estado activo, correo verificado, nombre/apellido/alias/teléfono/ubicación presentes; nombre y alias coinciden con los metadatos del alta. La cabecera no estaba usando un fallback: el alias guardado es la misma dirección de correo. No se cambió ese dato ni se exportaron sus valores.
+- Se ajustó el autocompletado del alias público a `nickname` y se aclaró su visibilidad para que el usuario pueda evitar publicar su email. No se prohíben aliases con formato de correo ni se cambian las reglas existentes de unicidad.
+- Prueba en la base con transacción **READ ONLY**, identidad de la cuenta autorizada y `SET LOCAL ROLE authenticated`, terminada en `ROLLBACK`: perfil y alias propios legibles, cero perfiles ajenos visibles y sin privilegios para cambiar rol/estado/puntos ni ejecutar la RPC administrativa. La consulta documental devolvió cero filas ajenas, pero no reemplaza una prueba con PDF reales de dos cuentas.
+- Se implementó y guardó el preset nativo de Auth: mínimo **8**, minúscula, mayúscula, dígito y símbolo. La web y la función institucional cuentan puntos Unicode y respetan el límite de 72 bytes UTF-8 de Auth. Se mantienen tildes/emojis adicionales, sin que sustituyan los conjuntos ASCII del preset. No se modificaron contraseñas existentes ni se agregaron secretos administrativos.
+- Handler desplegado desde `82f0e515c5b4e6796835b11eb31a2af9e70a56c9`; SHA-256 del archivo normalizado a LF: `b776cc198e970676c93201d2034791bd1a7defd7b7dd8879eaa1d9d1cfa62b1b`. Se comprobó igualdad del código cargado con el repositorio antes de desplegar. El control de Chrome perdió conexión durante la comprobación visual final; el despliegue se verificó por su comportamiento HTTP, sin repetirlo.
+- Auth nativo rechazó cinco solicitudes ficticias (sin número, sin mayúscula, sin minúscula, sin símbolo y de siete caracteres) con 422 / `weak_password`. Una contraseña válida de ocho superó ese control y su alta ficticia fue rechazada después por el tipo de usuario deliberadamente inválido (`P0001`), sin completar un registro.
+- La Edge Function desplegada rechazó los mismos cinco casos con 400; una contraseña válida de ocho avanzó hasta la validación de los dos PDF, que no se adjuntaron. Esas pruebas no completaron altas ni cargaron documentos.
+- Resultado local: **57 pruebas**, lint, build y comprobación Deno correctos, con los avisos previos de Contenido/bundle. En navegador se observaron los cinco requisitos, incluido el número, y el autocompletado `nickname`. Cambios y evidencia continúan en el PR #4, sin integrar automáticamente a `main`.
 
 ## Contratos de integración
 
@@ -65,8 +128,8 @@ Estas extensiones deben reflejarse en el DER de la entrega y ser revisadas junto
 3. Detener registros durante la aplicación: Auth > Sign In / Providers > Allow new users to sign up. Conservar confirmación de correo habilitada. No registrar cuentas entre scripts.
 4. Aplicar desde SQL Editor los archivos actuales de esta rama, en este orden: `cu01_autenticacion_registro.sql`, `cu01_politicas_transversales.sql`, `cu01_cierre_seguridad.sql`. Cada archivo tiene su propia transacción: si falla uno, mantener detenido el registro, diagnosticar y corregir antes de seguir. No asumir rollback de archivos anteriores ya confirmados.
 5. Ejecutar `cu01_verificar_despliegue.sql`. Debe devolver el mensaje de comprobaciones correctas. Registrar fecha, operador y SHA del commit desplegado en este documento/PR; no registrar contraseñas ni claves.
-6. Auth > URL Configuration: Site URL local `http://localhost:5173`; agregar `http://localhost:5173/**` y `http://127.0.0.1:5173/**` para permitir verificación y recuperación. Para probar en otro puerto, agregar únicamente ese origen durante la prueba y retirarlo al terminar. Un despliegue publicado requiere su dominio HTTPS real.
-7. Auth > Email: mínimo 8 caracteres y política acordada de mayúscula, minúscula y especial. Si el panel agrupa requisitos e impone también un número, acordar el cambio antes de activarlo para mantener frontend/servidor coherentes. Mantener confirmación de correo y revisar el servicio de envío: el correo integrado puede limitar destinatarios/cuota; si no entrega a los probadores, configurar un SMTP del equipo sin subir credenciales a Git.
+6. Auth > URL Configuration: Site URL local `http://localhost:5173`; autorizar exactamente `/verificar-correo` y `/restablecer-contrasena` en `http://localhost:5173` y `http://127.0.0.1:5173`, como se registró arriba. Para probar en otro puerto, agregar únicamente sus rutas durante la prueba y retirarlas al terminar. Un despliegue publicado requiere su dominio HTTPS real.
+7. Auth > Email: mínimo **8** y preset **Lowercase, uppercase letters, digits and symbols**, según la regla revisada por el usuario. La web y la función institucional deben usar la misma composición; ver `CU01-politica-contrasenas.md`. Mantener confirmación de correo y revisar el servicio de envío: el correo integrado limita destinatarios/cuota; el equipo dejó SMTP y personalización de idioma/remitente pendientes.
 8. Desplegar `registro-institucional` desde `supabase/functions/registro-institucional/`. `verify_jwt=false` es intencional para registros sin sesión; el handler valida datos/PDF y CORS, y Auth aplica sus límites. `APP_ORIGIN` debe contener los orígenes reales autorizados. Las claves de servidor se leen de Supabase; nunca van en `.env.local` ni en el frontend. Con CLI, ejecutar primero `npx supabase --help` y consultar la ayuda de `login`, `link`, `secrets` y `functions deploy` de la versión instalada. Para automatización, usar un token acotado al proyecto.
 9. Rehabilitar registros para las pruebas controladas, ejecutar la matriz y conservar evidencia sin exponer correos, documentos ni tokens. Si hay un fallo, dejar el PR en borrador.
 10. Revisar el diff final y aprobar el PR entre compañeros. Integrar CU01; después actualizar CU02 desde `main` y resolver sus permisos con su propia migración.
@@ -98,4 +161,6 @@ Mantener o volver a detener registros y restaurar la versión previa de la Edge 
 - Pruebas locales de CU01: `npm test` (46), `npm run lint`, `npm run build`.
 - Prueba SQL: esquema base y catálogo de `main`, alta/transversales/cierre/verificación de CU01 en PGlite. Sin usuarios ni documentos reales.
 - Edge Function: handler probado con fallos de carga/RPC/limpieza y respuesta perdida tras COMMIT; `deno check` correcto.
-- Pendientes de cierre: configuración de Auth/correos, matriz remota y aprobación de compañeros. La actualización SQL ya fue confirmada por el operador y la función pública ya está desplegada y comprobada por HTTP. No hay un merge automático a `main`.
+- Verificación de correo: siete pruebas adicionales de callback, tipo fijo, error `otp_expired`, reenvío y respuesta sin sesión; total actual **53**. Plantillas en español revisadas visualmente y pendientes de publicación con SMTP.
+- Política de contraseña revisada: cuatro pruebas adicionales de coherencia entre web/handler y errores nativos; total actual **57**. Preset nativo y handler desplegado comprobados por HTTP.
+- Pendientes de cierre: pruebas reales completas de instituciones/PDF, recuperación con rechazo de clave anterior y revisión de otras sesiones, regresión compartida y aprobación del equipo. SMTP/remitente/idioma siguen pospuestos por el usuario; el envío actual no habilita destinatarios generales. La regla completa de contraseña y las URLs de retorno ya están configuradas. No hay un merge automático a `main`.

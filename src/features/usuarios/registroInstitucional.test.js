@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { crearManejadorRegistro } from '../../../supabase/functions/registro-institucional/handler.js'
+import { CASOS_CONTRASENA } from './fixtures/contrasenas.js'
 
 function escenario({ fallaCarga = false, fallaRpc = false, confirmada = false, fallaLimpieza = false } = {}) {
   const llamadas = []
@@ -35,8 +36,8 @@ function escenario({ fallaCarga = false, fallaRpc = false, confirmada = false, f
   return { handler, llamadas }
 }
 
-function peticion({ tipo = 'biblioteca', cuantos = 2, firma = '%PDF-', origen = 'http://localhost:5173', datosCrudos } = {}) {
-  const datos = { email: 'biblioteca@ejemplo.com', password: 'Lecturas!', metadata: {
+function peticion({ tipo = 'biblioteca', cuantos = 2, firma = '%PDF-', origen = 'http://localhost:5173', datosCrudos, password = 'Lecturas1!' } = {}) {
+  const datos = { email: 'biblioteca@ejemplo.com', password, metadata: {
     tipo_usuario: tipo, telefono: '+54 1112345678', pais: 'Argentina', provincia: 'Buenos Aires', localidad: 'La Plata',
     politicas_aceptadas: 'true', terminos_version: 'MVP-1', privacidad_version: 'MVP-1',
     cuit: '20123456789', nombre_institucion: 'Biblioteca Sur', direccion: 'Calle 1',
@@ -127,4 +128,12 @@ test('limita el cuerpo total aunque el cliente omita Content-Length', async () =
   }))
   assert.equal(respuesta.status, 413)
   assert.equal(llamadas.filter(([nombre]) => nombre === 'alta').length, 0)
+})
+
+test('función institucional aplica los mismos casos de contraseña que la web antes de crear una cuenta', async () => {
+  for (const { nombre, valor, valida } of CASOS_CONTRASENA) {
+    const { handler, llamadas } = escenario()
+    assert.equal((await handler(peticion({ password: valor }))).status, valida ? 201 : 400, nombre)
+    if (!valida) assert.equal(llamadas.filter(([accion]) => accion === 'alta').length, 0, nombre)
+  }
 })

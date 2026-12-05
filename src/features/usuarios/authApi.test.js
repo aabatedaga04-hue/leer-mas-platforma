@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, mock, test } from 'node:test'
+import { CASOS_CONTRASENA } from './fixtures/contrasenas.js'
 
 const cliente = { auth: {}, functions: {}, rpc: mock.fn() }
 mock.module('../../supabaseClient.js', { exports: { supabase: cliente } })
@@ -8,7 +9,7 @@ globalThis.window = { location: { origin: 'http://localhost:5173' } }
 
 const personales = () => ({
   tipoUsuario: 'lector_escritor', email: ' Lector@ejemplo.com ',
-  contrasena: 'Lecturas!', confirmacion: 'Lecturas!', aceptaPoliticas: true,
+  contrasena: 'Lecturas1!', confirmacion: 'Lecturas1!', aceptaPoliticas: true,
   nombre: 'Alex', apellido: 'Lopez', apodo: 'alex',
   codigoPais: '+54', telefono: '1112345678', pais: 'Argentina', provincia: 'Buenos Aires', localidad: 'La Plata',
 })
@@ -17,6 +18,8 @@ beforeEach(() => {
     signUp: mock.fn(async () => ({ data: { user: { id: 'nuevo', identities: [{}] } }, error: null })),
     signInWithPassword: mock.fn(async () => ({ data: { session: { user: { id: 'usuario' } } }, error: null })),
     resetPasswordForEmail: mock.fn(async () => ({ error: null })),
+    verifyOtp: mock.fn(async () => ({ data: { session: { user: { id: 'usuario' } } }, error: null })),
+    resend: mock.fn(async () => ({ error: null })),
     updateUser: mock.fn(async () => ({ error: null })),
     signOut: mock.fn(async () => ({ error: null })),
   }
@@ -85,14 +88,14 @@ test('recuperacion usa el correo normalizado y la ruta de nueva contraseña', as
 })
 
 test('recuperacion exitosa revoca refresh tokens de todas las sesiones', async () => {
-  await api.actualizarContrasena('Lecturas!')
-  assert.deepEqual(cliente.auth.updateUser.mock.calls[0].arguments, [{ password: 'Lecturas!' }])
+  await api.actualizarContrasena('Lecturas1!')
+  assert.deepEqual(cliente.auth.updateUser.mock.calls[0].arguments, [{ password: 'Lecturas1!' }])
   assert.deepEqual(cliente.auth.signOut.mock.calls[0].arguments, [{ scope: 'global' }])
 })
 
 test('actualizacion fallida no cierra la sesion ni informa exito', async () => {
   cliente.auth.updateUser = mock.fn(async () => ({ error: { message: 'Weak password' } }))
-  await assert.rejects(api.actualizarContrasena('Lecturas!'), /requisitos/)
+  await assert.rejects(api.actualizarContrasena('Lecturas1!'), /requisitos/)
   assert.equal(cliente.auth.signOut.mock.callCount(), 0)
 })
 
@@ -102,4 +105,43 @@ test('solo admite exactamente dos PDF no vacios de hasta 10 MB', () => {
   for (const archivos of [[pdf], [pdf, pdf, pdf], [pdf, { ...pdf, size: 0 }], [pdf, { ...pdf, size: 10485761 }], [pdf, { ...pdf, type: 'image/png' }]]) {
     assert.equal(typeof api.validarDocumentos(archivos), 'string')
   }
+})
+
+test('confirmacion usa verifyOtp con tipo email fijo y rechaza tokens vacios antes de llamar al servidor', async () => {
+  for (const token of [null, '', '  ', 'a'.repeat(2049)]) await assert.rejects(api.confirmarCorreo(token), api.AuthError)
+  assert.equal(cliente.auth.verifyOtp.mock.callCount(), 0)
+  await api.confirmarCorreo('hash-de-prueba')
+  assert.deepEqual(cliente.auth.verifyOtp.mock.calls[0].arguments, [{ token_hash: 'hash-de-prueba', type: 'email' }])
+})
+
+test('confirmacion no anuncia exito sin sesion y explica en español un enlace ya usado', async () => {
+  cliente.auth.verifyOtp = mock.fn(async () => ({ data: {}, error: null }))
+  await assert.rejects(api.confirmarCorreo('ejemplo'), /Intentá ingresar/)
+  cliente.auth.verifyOtp = mock.fn(async () => ({ error: { code: 'otp_expired', message: 'Token has expired or is invalid' } }))
+  await assert.rejects(api.confirmarCorreo('ejemplo'), { code: 'otp_expired', message: /ya se utilizó/ })
+})
+
+test('reenvio normaliza correo, conserva la ruta y traduce destinatarios no habilitados', async () => {
+  await api.reenviarVerificacion(' Alex@ejemplo.com ')
+  assert.deepEqual(cliente.auth.resend.mock.calls[0].arguments, [{ type: 'signup', email: 'alex@ejemplo.com', options: { emailRedirectTo: 'http://localhost:5173/verificar-correo' } }])
+  cliente.auth.resend = mock.fn(async () => ({ error: { code: 'email_address_not_authorized', message: 'Email address not authorized' } }))
+  await assert.rejects(api.reenviarVerificacion('alex@ejemplo.com'), /Contactá a la administración/)
+})
+
+test('regla de contraseña coincide con el preset nativo en longitud, clases, Unicode y límite de bytes', () => {
+  for (const { nombre, valor, valida } of CASOS_CONTRASENA) {
+    assert.equal(api.validarContrasena(valor).length === 0, valida, nombre)
+  }
+})
+
+test('registro y nueva contraseña rechazan la regla antigua sin número antes de llamar a Auth', async () => {
+  await assert.rejects(api.registrarUsuario({ ...personales(), contrasena: 'Lecturas!', confirmacion: 'Lecturas!' }), /requisitos/)
+  await assert.rejects(api.actualizarContrasena('Lecturas!'), /requisitos/)
+  assert.equal(cliente.auth.signUp.mock.callCount(), 0)
+  assert.equal(cliente.auth.updateUser.mock.callCount(), 0)
+})
+
+test('el rechazo nativo por composición se traduce usando el código de Auth', async () => {
+  cliente.auth.signUp = mock.fn(async () => ({ error: { code: 'weak_password', message: 'Password should contain at least one character of each: abc, ABC, 012, !' } }))
+  await assert.rejects(api.registrarUsuario(personales()), { code: 'weak_password', message: 'La contraseña no cumple los requisitos de seguridad.' })
 })
