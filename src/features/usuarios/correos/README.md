@@ -2,6 +2,8 @@
 
 El equipo todavía no tiene remitente ni SMTP propio. Estas plantillas están versionadas para revisión; **no están aplicadas a Supabase**. El servicio integrado sigue usando su remitente y sus plantillas predeterminados. No indicar al usuario que recibe mensajes de LEER+ en español hasta comprobar una entrega real.
 
+Verificación del panel el 5 de diciembre de 2026: en el plan actual, Auth > Emails muestra que se utiliza el contenido predeterminado. El menú **More email template editing options** ofrece dos alternativas: **Upgrade to Pro** para personalizar usando el servicio de Supabase, o **Configure Send Email hook** para un flujo propio. La opción principal es configurar SMTP. No se encontró un selector de idioma para las plantillas predeterminadas ni edición habilitada con el servicio actual. No se contrató un plan ni se modificó el remitente. La publicación del español requiere resolver este prerrequisito; editar los HTML en Git por sí solo no cambia los mensajes enviados.
+
 ## Configuración pendiente del equipo
 
 1. Definir una dirección de envío controlada por LEER+ y un proveedor SMTP. Usar nombre visible **LEER+**. No inventar una dirección ni cambiar solo el nombre del remitente de Supabase.
@@ -22,7 +24,7 @@ La plantilla de registro utiliza `.RedirectTo` (o `.SiteURL` con la ruta de resp
 
 La pantalla pide un clic explícito en **Confirmar mi correo** antes de llamar a `verifyOtp`. Abrir o previsualizar esa página no consume el token. Este paso reduce el riesgo de que un escáner de correo utilice un enlace por anticipado. No se afirma que un escáner haya causado el incidente observado: solo se comprobó que Auth había confirmado la cuenta y un acceso posterior devolvió `otp_expired`.
 
-Los correos antiguos con `.ConfirmationURL` conservan el flujo implícito de Supabase y siguen siendo compatibles. El correo de recuperación mantiene ese flujo; su entrega y cambio real de contraseña siguen pendientes de validar. Nunca registrar ni adjuntar tokens o URLs completas con credenciales como evidencia.
+Los correos antiguos con `.ConfirmationURL` conservan el flujo implícito de Supabase y siguen siendo compatibles. El correo de recuperación mantiene ese flujo. El usuario confirmó que recibió el mensaje predeterminado y pudo cambiar la contraseña; esa prueba no valida todavía la entrega de esta nueva plantilla en español ni el rechazo de la contraseña anterior. Nunca registrar ni adjuntar tokens o URLs completas con credenciales como evidencia.
 
 ## Plazo
 

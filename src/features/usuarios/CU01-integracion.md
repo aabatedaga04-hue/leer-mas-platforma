@@ -74,6 +74,13 @@ Al revisar el remoto se constató que el PR #3 ya fue integrado por fuera de est
 - Observación para la auditoría de datos: la cabecera mostró el correo en vez del alias. Falta comprobar los datos persistidos del perfil y su presentación; no se atribuye todavía a una causa de interfaz o base.
 - Continúan pendientes remitente/SMTP y publicación de las plantillas en español, política exacta de contraseña en Auth y el resto de la matriz remota. El seguimiento de estas correcciones es el PR #4.
 
+### Recuperación informada y bloqueo de publicación del idioma — 5 de diciembre de 2026
+
+- El usuario informó que recibió el correo de recuperación y que el recorrido para cambiar la contraseña funcionó. El contenido real siguió llegando en inglés. No se da por probado todavía el rechazo de la contraseña anterior ni la revocación en una segunda sesión.
+- Se volvió a revisar Auth > Emails > Templates y, esta vez, el menú de opciones adicionales. Con el servicio predeterminado del plan actual, el panel exige SMTP para editar asunto/cuerpo; el menú ofrece Pro para personalizar manteniendo el envío de Supabase o un Send Email hook para un flujo propio. No se encontró un selector de idioma ni una edición habilitada que permita publicar ahora los HTML sin resolver ese prerrequisito.
+- Las plantillas de `correos/` continúan preparadas y sin publicar. La recuperación funcional no implica que el idioma esté corregido. No se activó Pro, no se creó un proveedor, no se copiaron credenciales y no se modificó el remitente.
+- Se pidió aclarar si el equipo quiere adelantar SMTP para resolver el idioma ahora o conservar ambos pendientes, respetando la decisión previa de posponer la creación del servicio.
+
 ## Contratos de integración
 
 - `App.jsx` conecta la sesión y las rutas; se conserva el catálogo y la ficha del `main` actualizado. No se incluyen vistas, scripts ni datos ficticios de CU02.
