@@ -11,6 +11,7 @@ import LimiteDeError from './components/LimiteDeError'
 import AuthModal from './features/usuarios/AuthModal'
 import CatalogoBuscador from './features/contenido/CatalogoBuscador'
 import FichaObra from './features/contenido/FichaObra'
+import PerfilAutor from './features/contenido/PerfilAutor'
 import GestionPrestamos from './features/bibliotecas/GestionPrestamos'
 import { AuthProvider } from './features/usuarios/AuthProvider'
 import { ControlesSesion, DesviarCuentaPendiente } from './features/usuarios/ControlesSesion'
@@ -107,6 +108,10 @@ function AppContent() {
             <Route path="/catalogo" element={<CatalogoBuscador />} />
             <Route path="/obra/externa/:googleBooksId" element={<FichaObra />} />
             <Route path="/obra/:idObra" element={<FichaObra />} />
+            {/* Perfil de autor, público como la ficha. Dos rutas porque hay dos
+                tipos de autor: de libros (por nombre) y de la plataforma (por id). */}
+            <Route path="/autor/libro/:nombre" element={<PerfilAutor />} />
+            <Route path="/autor/:idAutor" element={<PerfilAutor />} />
 
             <Route
               path="/gestion-prestamos"

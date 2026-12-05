@@ -33,6 +33,7 @@ import {
   resolverAnioPublicacion,
 } from './catalogoApi'
 import AccionesObra from './AccionesObra'
+import { rutaAutorDeLibro, separarAutores } from './autoresApi'
 import ResenasObras from './ResenasObras'
 import { Estrellas, EtiquetaTipo, PortadaObra, formatearFecha } from './piezasObra'
 import { obtenerVolumenPorId } from '../../services/googleBooksApi'
@@ -438,9 +439,11 @@ export default function FichaObra() {
             <h1 className="font-serif text-3xl leading-tight text-(--color-brand-cream)">
               {obra.titulo}
             </h1>
-            {/* La atribución textual se mantiene siempre. El enlace al perfil solo
-                si el autor lo tiene público: si lo desactivó, se lee el apodo
-                pero no se navega. */}
+            {/* La atribución textual se mantiene siempre.
+                - Escrito: enlace al perfil del autor solo si lo tiene público;
+                  si lo desactivó, se lee el apodo pero no se navega.
+                - Libro: cada autor del texto de autoría enlaza a su perfil
+                  (puede haber varios, separados por coma). */}
             <p className="text-slate-400">
               {obra.idAutor && obra.perfilAutorPublico ? (
                 <Link
@@ -449,6 +452,18 @@ export default function FichaObra() {
                 >
                   {obra.autor}
                 </Link>
+              ) : obra.tipo === TIPO_OBRA.LIBRO && separarAutores(obra.autor ?? complemento?.autorTexto).length > 0 ? (
+                separarAutores(obra.autor ?? complemento?.autorTexto).map((nombre, indice) => (
+                  <span key={nombre}>
+                    {indice > 0 && ', '}
+                    <Link
+                      to={rutaAutorDeLibro(nombre)}
+                      className={`rounded-sm underline decoration-slate-600 underline-offset-2 hover:text-(--color-brand-cream) ${CLASES_FOCO}`}
+                    >
+                      {nombre}
+                    </Link>
+                  </span>
+                ))
               ) : (
                 (obra.autor ?? complemento?.autorTexto ?? (
                   <span className="italic text-slate-500">Autoría no disponible</span>
