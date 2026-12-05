@@ -1,5 +1,7 @@
 # CU01 — Contrato de integración para el equipo
 
+**Definición actual de contraseña:** mínimo 8, mayúscula, minúscula, número y símbolo, según la revisión del usuario del 5 de diciembre de 2026. Reemplaza el acuerdo anterior sin número que aparece en el historial de auditoría. Ver `CU01-politica-contrasenas.md` para configuración y límites. SMTP, remitente e idioma de los correos siguen expresamente pendientes.
+
 La implementación de interfaz y estado de sesión pertenece a `src/features/usuarios/`. `src/App.jsx` conserva su función de orquestador: conecta el proveedor de sesión, agrega las rutas de CU01 y muestra la navegación según estado/rol. `src/main.jsx`, `src/supabaseClient.js` y `database/schema_LEER_supabase.sql` permanecen iguales a `main`.
 
 ## Excepciones compartidas que requieren revisión

@@ -47,7 +47,11 @@ function texto(valor, maximo = 255) {
 
 function validarEntrada(email, password, metadata, documentos) {
   if (!/^\S+@\S+\.\S+$/.test(email)) return 'Ingresá un correo electrónico válido.'
-  if (password.length < 8 || !/[A-ZÁÉÍÓÚÑ]/.test(password) || !/[a-záéíóúñ]/.test(password) || !/[^\p{L}\p{N}\s]/u.test(password)) {
+  // Coincide con el preset nativo de Supabase: A-Z, a-z, 0-9 y puntuación ASCII.
+  // Auth cuenta puntos Unicode para el mínimo y limita a 72 bytes UTF-8.
+  if ([...password].length < 8 || new TextEncoder().encode(password).byteLength > 72
+      || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)
+      || !/[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]/.test(password)) {
     return 'La contraseña no cumple todos los requisitos de seguridad.'
   }
   if (!['biblioteca', 'editorial'].includes(texto(metadata.tipo_usuario))) return 'El tipo de institución no es válido.'

@@ -32,10 +32,14 @@ export class AuthError extends Error {
 }
 export function obtenerEstadoContrasena(contrasena = '') {
   return [
-    { id: 'longitud', etiqueta: '8 caracteres como mínimo', cumple: contrasena.length >= 8 },
-    { id: 'mayuscula', etiqueta: 'Una letra mayúscula', cumple: /[A-ZÁÉÍÓÚÑ]/.test(contrasena) },
-    { id: 'minuscula', etiqueta: 'Una letra minúscula', cumple: /[a-záéíóúñ]/.test(contrasena) },
-    { id: 'especial', etiqueta: 'Un carácter especial', cumple: /[^\p{L}\p{N}\s]/u.test(contrasena) },
+    { id: 'longitud', etiqueta: '8 caracteres como mínimo', cumple: [...contrasena].length >= 8 },
+    { id: 'mayuscula', etiqueta: 'Una mayúscula de A a Z', cumple: /[A-Z]/.test(contrasena) },
+    { id: 'minuscula', etiqueta: 'Una minúscula de a a z', cumple: /[a-z]/.test(contrasena) },
+    { id: 'numero', etiqueta: 'Un número del 0 al 9', cumple: /[0-9]/.test(contrasena) },
+    { id: 'especial', etiqueta: 'Un símbolo como !, @ o #', cumple: /[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]/.test(contrasena) },
+    ...(new TextEncoder().encode(contrasena).byteLength > 72
+      ? [{ id: 'maximo', etiqueta: 'Acortá la contraseña: supera el tamaño permitido.', cumple: false }]
+      : []),
   ]
 }
 
