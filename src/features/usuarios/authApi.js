@@ -44,6 +44,9 @@ export function obtenerEstadoContrasena(contrasena = '') {
 }
 
 function traducirError(error, respaldo = 'No fue posible completar la operación.') {
+  if (error?.code === 'weak_password') {
+    return new AuthError('La contraseña no cumple los requisitos de seguridad.', { code: error.code, cause: error })
+  }
   if (error?.code === 'otp_expired') return new AuthError(MENSAJE_ENLACE_USADO, { code: error.code, cause: error })
   if (error?.code === 'email_address_not_authorized') {
     return new AuthError('El servicio de correo no habilita envíos a esa dirección. Contactá a la administración.', { code: error.code, cause: error })

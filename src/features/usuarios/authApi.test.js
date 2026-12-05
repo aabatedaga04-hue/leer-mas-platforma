@@ -140,3 +140,8 @@ test('registro y nueva contraseña rechazan la regla antigua sin número antes d
   assert.equal(cliente.auth.signUp.mock.callCount(), 0)
   assert.equal(cliente.auth.updateUser.mock.callCount(), 0)
 })
+
+test('el rechazo nativo por composición se traduce usando el código de Auth', async () => {
+  cliente.auth.signUp = mock.fn(async () => ({ error: { code: 'weak_password', message: 'Password should contain at least one character of each: abc, ABC, 012, !' } }))
+  await assert.rejects(api.registrarUsuario(personales()), { code: 'weak_password', message: 'La contraseña no cumple los requisitos de seguridad.' })
+})
