@@ -139,6 +139,14 @@ Al revisar el remoto se constató que el PR #3 ya fue integrado por fuera de est
 - La revisión de textos legales confirma que se presentan como provisorios y no se sustituyeron por términos inventados. El equipo debe definir responsable de datos, contacto, conservación de PDF/cuentas y aprobar la versión final antes de la apertura pública.
 - La escritura mediante el conector GitHub devolvió 403; la evidencia y los archivos se publican por Git con la autenticación ya autorizada de francoipinciroli. No se utiliza el navegador ni se copian claves de Supabase.
 
+### Herramienta local para completar las pruebas con sesiones — 7 de diciembre de 2026
+
+Se agregó `comprobaciones/index.html` dentro de Usuarios, sin rutas de App ni dependencias nuevas. Permite al titular iniciar una sesión de prueba independiente, descargar sus dos PDF por HTTP, comprobar renovación después de la recuperación y probar clave anterior/nueva. Con un segundo probador autorizado permite comprobar el rechazo documental entre cuentas. Ver `comprobaciones/README.md` para el procedimiento y sus límites.
+
+La página no se incorpora a la compilación normal y solo habilita controles en desarrollo local. No modifica la sesión persistente de la app; los resultados no exportan credenciales ni datos identificatorios. No se automatizó el navegador ni se ingresó la contraseña del usuario. Seis pruebas adicionales cubren resultados privados, tamaños, revocación frente a errores de red, clave anterior y aislamiento; **total actual: 74 pruebas**. La existencia de la herramienta no cierra las pruebas remotas hasta recibir resultados reales.
+
+Estado de revisión consultado el 7 de diciembre: PR #7 abierto en borrador y sin revisiones registradas. El instructivo original indica abrir un PR, avisar al grupo para revisarlo y aprobar el merge; no se ha comprobado una regla de GitHub que exija aprobación formal. Esto distingue la coordinación del equipo de una protección técnica del repositorio.
+
 ## Contratos de integración
 
 - `App.jsx` conecta la sesión y las rutas; se conserva el catálogo y la ficha del `main` actualizado. No se incluyen vistas, scripts ni datos ficticios de CU02.
