@@ -52,6 +52,8 @@ El registro consulta el catálogo público de CountriesNow para ofrecer países,
 
 El script crea el bucket privado `documentacion-institucional`. Cada Biblioteca o Editorial adjunta exactamente dos archivos PDF de hasta 10 MB al registrarse y luego verifica su correo para consultar la solicitud.
 
+La revisión incremental `database/cu01_permisos_solicitudes.sql` acota los grants de dos RPC administrativas existentes de CU16. Se entrega para revisión compartida: no reemplaza esas funciones y aborta si sus definiciones cambiaron desde la auditoría. No aplicar el esquema base ni recrear usuarios para este ajuste. Su validación remota con ROLLBACK y los pendientes de publicación están registrados en `src/features/usuarios/CU01-integracion.md`.
+
 ### Registro institucional con documentos
 
 Bibliotecas y editoriales adjuntan los dos PDF en el mismo formulario de registro. La carga se procesa en una Edge Function para que la clave administrativa nunca quede expuesta en el navegador.
