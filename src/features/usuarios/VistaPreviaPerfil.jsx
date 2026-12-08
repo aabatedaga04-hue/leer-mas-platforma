@@ -68,8 +68,8 @@ export default function VistaPreviaPerfil() {
   const guardarLocalmente = (datos) => {
     setPerfil((actual) => ({
       ...actual,
-      nombre: tipo === 'editorial' ? null : datos.nombre,
-      apellido: tipo === 'editorial' ? null : datos.apellido,
+      nombre: tipo === 'lector_escritor' ? datos.nombre : null,
+      apellido: tipo === 'lector_escritor' ? datos.apellido : null,
       telefono: datos.telefono,
       pais: datos.pais,
       provincia: datos.provincia,

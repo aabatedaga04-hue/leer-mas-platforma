@@ -1,5 +1,7 @@
 import { BookOpen, Camera, Check, ExternalLink, Eye, EyeOff, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { limpiarValidacion, mostrarValidacionEspanol } from './formValidation'
 
 import {
   GENEROS_PERFIL,
@@ -84,14 +86,14 @@ function ObrasPublicadas({ obras }) {
           <ul className="divide-y divide-slate-800 px-3">
             {obras.map((obra) => (
               <li key={obra.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                <div><p className="font-medium text-slate-100">{obra.titulo}</p><p className="mt-0.5 text-xs text-slate-500">{obra.tipo} · {obra.fecha}</p></div>
+                <div><Link to={`/obra/${obra.id}`} className="font-medium text-slate-100 underline-offset-4 hover:text-(--color-brand-cream) hover:underline">{obra.titulo}</Link><p className="mt-0.5 text-xs text-slate-500">{obra.tipo} · {obra.fecha}</p></div>
                 <span className="rounded-full border border-emerald-700/40 bg-emerald-950/25 px-2.5 py-1 text-xs text-emerald-200">{obra.estado}</span>
               </li>
             ))}
           </ul>
         </details>
       )}
-      <p className="mt-2 text-xs text-slate-500">Este acceso muestra las obras asociadas. Su publicación y administración corresponden al CU12.</p>
+      <p className="mt-2 text-xs text-slate-500">Consultá tus publicaciones y abrí cada obra desde este listado.</p>
     </article>
   )
 }
@@ -138,17 +140,20 @@ function OpcionVisibilidad({ visible, visibleTexto, privadoTexto, onChange, disa
   )
 }
 
-export default function PerfilPublico({ perfil, onGuardar }) {
+export default function PerfilPublico({ perfil, onGuardar, onCambiarImagen, esVistaPrevia = false, bloqueado = false, onEditando }) {
   const tipo = perfil.tipo_usuario
   const [datos, setDatos] = useState(() => datosPublicosDesdePerfil(perfil))
   const [campoActivo, setCampoActivo] = useState(null)
   const [error, setError] = useState(null)
   const [aviso, setAviso] = useState(null)
+  const [guardando, setGuardando] = useState(false)
   const selectorImagen = useRef(null)
 
   useEffect(() => {
     if (!campoActivo) setDatos(datosPublicosDesdePerfil(perfil))
   }, [perfil, campoActivo])
+
+  useEffect(() => { onEditando?.(Boolean(campoActivo) || guardando) }, [campoActivo, guardando, onEditando])
 
   const editar = (campo) => {
     setDatos(datosPublicosDesdePerfil(perfil))
@@ -181,24 +186,42 @@ export default function PerfilPublico({ perfil, onGuardar }) {
     setDatos((actual) => ({ ...actual, enlacesExternos: actual.enlacesExternos.filter((_, posicion) => posicion !== indice) }))
   }
 
-  const guardar = (campo) => (evento) => {
+  const guardar = (campo) => async (evento) => {
     evento.preventDefault()
     const errores = validarCampoPublico(datos, tipo, campo)
     if (errores.length) { setError(errores[0]); return }
     const siguientes = campo === 'ubicacionVisible' && !datos.perfilVisible
       ? { ...datos, ubicacionVisible: false }
       : datos
-    setDatos(siguientes)
-    onGuardar(siguientes)
-    setCampoActivo(null)
+    setGuardando(true)
     setError(null)
-    setAviso('La vista previa del perfil público quedó actualizada.')
+    try {
+      await onGuardar(siguientes, campo)
+      setDatos(siguientes)
+      setCampoActivo(null)
+      setAviso(esVistaPrevia ? 'Cambio aplicado solo a esta vista previa.' : 'Cambio guardado correctamente.')
+    } catch (fallo) {
+      setError(fallo.message || 'No pudimos guardar el cambio. Intentá nuevamente.')
+    } finally { setGuardando(false) }
   }
 
-  const elegirImagen = (evento) => {
+  const elegirImagen = async (evento) => {
     const archivo = evento.target.files?.[0]
+    evento.target.value = ''
+    if (!archivo) return
     const fallo = validarImagenPerfil(archivo)
-    if (fallo) { setError(fallo); evento.target.value = ''; return }
+    if (fallo) { setError(fallo); return }
+    if (!esVistaPrevia) {
+      setGuardando(true)
+      setError(null)
+      setAviso(null)
+      try {
+        await onCambiarImagen(archivo)
+        setAviso('La imagen se guardó correctamente.')
+      } catch (falloImagen) { setError(falloImagen.message || 'No pudimos actualizar la imagen.') }
+      finally { setGuardando(false) }
+      return
+    }
 
     const lector = new FileReader()
     lector.onload = () => {
@@ -210,7 +233,18 @@ export default function PerfilPublico({ perfil, onGuardar }) {
     }
     lector.onerror = () => setError('No pudimos leer la imagen seleccionada.')
     lector.readAsDataURL(archivo)
-    evento.target.value = ''
+  }
+
+  const quitarImagen = async () => {
+    setGuardando(true)
+    setError(null)
+    setAviso(null)
+    try {
+      if (esVistaPrevia) await onGuardar({ ...datos, imagenPerfilUrl: '' }, 'imagen')
+      else await onCambiarImagen(null)
+      setAviso(esVistaPrevia ? 'Imagen quitada de esta vista previa.' : 'Imagen quitada correctamente.')
+    } catch (fallo) { setError(fallo.message || 'No pudimos quitar la imagen.') }
+    finally { setGuardando(false) }
   }
 
   const etiquetaPresentacion = tipo === 'lector_escritor' ? 'Biografía breve' : 'Descripción institucional'
@@ -229,14 +263,17 @@ export default function PerfilPublico({ perfil, onGuardar }) {
           <h2 id="perfil-publico-titulo" className="font-serif text-xl text-(--color-brand-cream)">Perfil público</h2>
           <p className="mt-1 text-xs text-slate-500">Así te presentás ante la comunidad, separado de tus datos privados.</p>
         </div>
-        <span className="rounded-full border border-amber-600/35 bg-amber-950/25 px-3 py-1 text-[11px] font-semibold text-amber-200">Etapa 2 · vista previa</span>
+        {esVistaPrevia && <span className="rounded-full border border-amber-600/35 bg-amber-950/25 px-3 py-1 text-[11px] font-semibold text-amber-200">Vista previa</span>}
       </div>
 
       {aviso && <p role="status" className="mb-3 rounded-xl border border-emerald-700/40 bg-emerald-950/30 px-4 py-2 text-sm text-emerald-200">{aviso}</p>}
       {error && <p role="alert" className="mb-3 rounded-xl border border-red-800/50 bg-red-950/30 px-4 py-2 text-sm text-red-200">{error}</p>}
 
-      <div className="mb-3 flex flex-wrap items-center gap-4 rounded-xl border border-slate-800/80 bg-slate-950/30 p-4">
-        <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-2xl border border-slate-700 bg-(--color-brand-primary)/20">
+      <fieldset disabled={guardando || bloqueado} aria-busy={guardando} onInvalidCapture={(evento) => mostrarValidacionEspanol({ currentTarget: evento.target })} onInputCapture={(evento) => { if (evento.target.setCustomValidity) limpiarValidacion({ currentTarget: evento.target }) }} className="min-w-0 disabled:opacity-70">
+      <legend className="sr-only">Editar presentación y privacidad del perfil</legend>
+      {guardando && <p role="status" className="mb-3 text-sm text-slate-300">Guardando cambios…</p>}
+      <div className="mb-3 grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-3 rounded-xl border border-slate-800/80 bg-slate-950/30 p-4 sm:flex sm:flex-wrap sm:gap-4">
+        <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl border border-slate-700 bg-(--color-brand-primary)/20 sm:size-20">
           {datos.imagenPerfilUrl ? <img src={datos.imagenPerfilUrl} alt="Vista previa de la imagen del perfil" className="size-full object-cover" /> : <Camera aria-hidden="true" className="size-7 text-(--color-brand-cream)" />}
         </div>
         <div className="min-w-0 flex-1">
@@ -244,7 +281,8 @@ export default function PerfilPublico({ perfil, onGuardar }) {
           <p className="mt-1 text-xs leading-5 text-slate-500">JPG, PNG o WebP · máximo 5 MB. Recomendamos una imagen cuadrada.</p>
         </div>
         <input ref={selectorImagen} type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirImagen} className="sr-only" aria-label="Seleccionar imagen del perfil" />
-        <button type="button" disabled={Boolean(campoActivo)} onClick={() => selectorImagen.current?.click()} className="rounded-full border border-slate-600 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:border-(--color-brand-secondary) hover:text-(--color-brand-cream) disabled:cursor-not-allowed disabled:opacity-40">Cambiar imagen</button>
+        <button type="button" disabled={Boolean(campoActivo)} onClick={() => selectorImagen.current?.click()} className="col-span-2 justify-self-start rounded-full border border-slate-600 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:border-(--color-brand-secondary) hover:text-(--color-brand-cream) disabled:cursor-not-allowed disabled:opacity-40">Cambiar imagen</button>
+        {(datos.imagenPerfilUrl || perfil.publico?.imagen_ruta) && <button type="button" disabled={Boolean(campoActivo)} onClick={quitarImagen} className="col-span-2 justify-self-start rounded-full px-3 py-2 text-sm text-slate-400 hover:text-red-200">Quitar imagen</button>}
       </div>
 
       <div className="grid gap-2 min-[620px]:grid-cols-2">
@@ -305,6 +343,7 @@ export default function PerfilPublico({ perfil, onGuardar }) {
           {!datos.perfilVisible && <p className="text-xs text-amber-200">Primero hacé visible el perfil para publicar la ubicación.</p>}
         </CampoPublico>
       </div>
+      </fieldset>
     </section>
   )
 }

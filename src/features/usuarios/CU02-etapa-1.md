@@ -1,6 +1,6 @@
 # CU02 — Gestión de perfil, etapa 1
 
-Esta rama parte de `feature/cu01-autenticacion-registro` porque necesita su sesión, perfil y columnas de registro. **No integrar CU02 en `main` antes de CU01.** Al aprobar CU01, actualizar CU02 desde `main` y revisar el diff antes de su propio Pull Request.
+Esta rama partió de CU01 y se actualizó el 7 de diciembre de 2026 desde `origin/main` (`9ac2452`), que ya integra CU01. El merge `81cd7c8` conserva las correcciones de Auth y de los módulos de los compañeros; CU02 mantiene su propio Pull Request.
 
 ## Alcance implementado
 
@@ -22,6 +22,6 @@ Ejecutar `npm test`, `npm run lint` y `npm run build` antes de publicar cambios.
 
 ## Fuera de esta etapa
 
-La propuesta visual de fotografía/logotipo, biografía, intereses/géneros y visibilidad ya se encuentra en `CU02-etapa-2.md`, pero continúa sin persistencia hasta acordar y actualizar el DER. Siguen pendientes el contacto público, las obras recomendadas de Editorial, el cambio verificado de correo, el cambio de contraseña con invalidación de otras sesiones, las solicitudes institucionales y la desactivación.
+La conexión de fotografía/logotipo, biografía, intereses/géneros, enlaces, contacto público, obras publicadas y visibilidad se describe en `CU02-etapa-2.md`. Su modelo incremental está preparado para revisión del equipo y todavía no está aplicado al Supabase compartido. Siguen pendientes las obras recomendadas de Editorial, el cambio verificado de correo, la seguridad desde Mi perfil, las solicitudes institucionales y la desactivación.
 
 La migración y el recorrido completo no están probados contra el Supabase compartido; no considerarlos desplegados hasta ejecutar el SQL y probar con cuentas reales de los tres tipos.

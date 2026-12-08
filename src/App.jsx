@@ -17,6 +17,7 @@ import { ControlesSesion, DesviarCuentaPendiente } from './features/usuarios/Con
 import DocumentoLegalMvp from './features/usuarios/DocumentoLegalMvp'
 import EstadoSolicitud from './features/usuarios/EstadoSolicitud'
 import MiPerfil from './features/usuarios/MiPerfil'
+import VerPerfilPublico from './features/usuarios/VerPerfilPublico'
 import RecuperarContrasena from './features/usuarios/RecuperarContrasena'
 import RestablecerContrasena from './features/usuarios/RestablecerContrasena'
 import RutaProtegida from './features/usuarios/RutaProtegida'
@@ -110,6 +111,7 @@ function AppContent() {
             <Route path="/restablecer-contrasena" element={<RestablecerContrasena />} />
             <Route path="/estado-solicitud" element={<EstadoSolicitud />} />
             <Route path="/mi-perfil" element={<RutaProtegida><MiPerfil /></RutaProtegida>} />
+            <Route path="/perfil/:idUsuario" element={<VerPerfilPublico />} />
             {import.meta.env.DEV && <Route path="/vista-previa-cu02" element={<VistaPreviaPerfil />} />}
             <Route path="/terminos" element={<DocumentoLegalMvp tipo="terminos" />} />
             <Route path="/privacidad" element={<DocumentoLegalMvp tipo="privacidad" />} />

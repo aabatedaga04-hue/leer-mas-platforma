@@ -20,6 +20,14 @@ test('acepta imágenes JPG, PNG o WebP de hasta 5 MB', () => {
   assert.equal(validarImagenPerfil({ type: 'image/webp', size: 1024 }), null)
   assert.match(validarImagenPerfil({ type: 'image/gif', size: 1024 }), /JPG, PNG o WebP/)
   assert.match(validarImagenPerfil({ type: 'image/png', size: 6 * 1024 * 1024 }), /5 MB/)
+  assert.match(validarImagenPerfil({ type: 'image/png', size: 0 }), /vacía/)
+})
+
+test('rechaza selecciones repetidas, opciones ajenas y campos incompatibles', () => {
+  assert.match(validarCampoPublico({ generos: ['Novela','Novela'] }, 'lector_escritor', 'generos')[0], /distintas/)
+  assert.match(validarCampoPublico({ intereses: ['Inventado'] }, 'lector_escritor', 'intereses')[0], /catálogo/)
+  assert.match(validarCampoPublico({ intereses: [] }, 'editorial', 'intereses')[0], /tipo de cuenta/)
+  assert.match(validarCampoPublico({ enlacesExternos: [{etiqueta:'Sitio',url:'https://usuario:clave@ejemplo.com'}] }, 'editorial', 'enlacesExternos')[0], /http/)
 })
 
 test('limita selecciones y extensiones según el tipo de perfil', () => {

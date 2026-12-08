@@ -63,7 +63,9 @@ after(async () => { await db.close() })
 
 test('actualizacion de version previa valida su huella y conserva cuentas existentes', async () => {
   await alta(idLector)
-  await db.exec(await readFile(new URL('./fixtures/cu01-perfil-previo.sql', import.meta.url), 'utf8'))
+  // La huella auditada se calculo con LF; Git para Windows puede escribir CRLF.
+  const previo = await readFile(new URL('./fixtures/cu01-perfil-previo.sql', import.meta.url), 'utf8')
+  await db.exec(previo.replace(/\r\n/g, '\n'))
   const actualizacion = await readFile(new URL('../../../database/cu01_actualizacion_version_previa.sql', import.meta.url), 'utf8')
   await db.exec(actualizacion.replace(/^\s*(BEGIN|COMMIT);\s*$/gm, ''))
   assert.equal((await primera('SELECT count(*)::int AS total FROM usuario')).total, 1)
