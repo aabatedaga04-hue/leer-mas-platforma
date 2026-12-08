@@ -1,13 +1,13 @@
 /**
  * CU08 — Gestionar Ejemplares (actor: Biblioteca).
  *
- * 1. Alta: obra del catálogo, código interno (único), ubicación y estado inicial.
+ * 1. Alta: obra del catálogo y su edición, código interno (único), ubicación y estado inicial.
  * 1.a Modificación: ubicación o estado (disponible, en reparación, deteriorado).
  * 1.b Eliminación: baja lógica con confirmación; no se permite si está prestado.
  * El estado "prestado" no se elige a mano: lo ponen préstamo y devolución (CU09).
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Library, Loader2, Pencil, Save, Trash2, X } from 'lucide-react'
 
 import {
@@ -17,6 +17,8 @@ import {
   actualizarEjemplar,
   buscarLibrosCatalogados,
   darDeBajaEjemplar,
+  describirEdicion,
+  listarEdiciones,
   listarEjemplaresPropios,
   registrarEjemplar,
 } from './bibliotecasApi'
@@ -56,8 +58,39 @@ function OpcionesEstado() {
   ))
 }
 
+/**
+ * Un ejemplar es de una edición concreta. Al elegir el libro se cargan sus
+ * ediciones: si hay una sola queda elegida; si hay varias, la biblioteca elige.
+ */
+function useEdiciones(libro) {
+  const [ediciones, setEdiciones] = useState([])
+  const [idEdicion, setIdEdicion] = useState('')
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let vigente = true
+    setEdiciones([])
+    setIdEdicion('')
+    setError(null)
+    if (!libro) return undefined
+    listarEdiciones(libro.id)
+      .then((lista) => {
+        if (!vigente) return
+        setEdiciones(lista)
+        if (lista.length === 1) setIdEdicion(String(lista[0].id))
+      })
+      .catch((fallo) => vigente && setError(fallo.message))
+    return () => {
+      vigente = false
+    }
+  }, [libro])
+
+  return { ediciones, idEdicion, setIdEdicion, error }
+}
+
 function FormularioAlta({ onRegistrado }) {
   const [libro, setLibro] = useState(null)
+  const { ediciones, idEdicion, setIdEdicion, error: errorEdiciones } = useEdiciones(libro)
   const [codigo, setCodigo] = useState('')
   const [ubicacion, setUbicacion] = useState('')
   const [estadoInicial, setEstadoInicial] = useState(ESTADO_EJEMPLAR.DISPONIBLE)
@@ -71,7 +104,7 @@ function FormularioAlta({ onRegistrado }) {
     setExito(null)
     setError(null)
     try {
-      await registrarEjemplar({ idLibro: libro?.id, codigoInterno: codigo, ubicacion, estado: estadoInicial })
+      await registrarEjemplar({ idEdicion: Number(idEdicion) || null, codigoInterno: codigo, ubicacion, estado: estadoInicial })
       setExito(`Ejemplar ${codigo.trim()} de "${libro.titulo}" registrado.`)
       setCodigo('')
       setUbicacion('')
@@ -100,6 +133,32 @@ function FormularioAlta({ onRegistrado }) {
         <p className="text-xs text-slate-500">
           ¿No aparece? Buscalo en el Catálogo y tocá «Agregar» para incorporarlo.
         </p>
+
+        {libro && ediciones.length > 1 && (
+          <div>
+            <label htmlFor="ejemplar-edicion" className="mb-1 block text-xs text-slate-500">
+              Edición *
+            </label>
+            <select
+              id="ejemplar-edicion"
+              value={idEdicion}
+              onChange={(evento) => setIdEdicion(evento.target.value)}
+              required
+              className={CLASES_CAMPO}
+            >
+              <option value="">Elegí la edición del ejemplar…</option>
+              {ediciones.map((edicion) => (
+                <option key={edicion.id} value={edicion.id}>
+                  {describirEdicion(edicion)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {libro && ediciones.length === 1 && (
+          <p className="text-xs text-slate-400">Edición: {describirEdicion(ediciones[0])}</p>
+        )}
+        {errorEdiciones && <Aviso error={errorEdiciones} />}
 
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
@@ -144,7 +203,7 @@ function FormularioAlta({ onRegistrado }) {
           </div>
         </div>
 
-        <button type="submit" disabled={guardando || !libro} className={CLASES_BOTON_PRIMARIO}>
+        <button type="submit" disabled={guardando || !libro || !idEdicion} className={CLASES_BOTON_PRIMARIO}>
           {guardando ? (
             <Loader2 aria-hidden="true" className="size-4 animate-spin" />
           ) : (
@@ -203,6 +262,7 @@ function FilaEjemplar({ ejemplar, onGuardado }) {
           <p className="text-xs text-slate-400">
             Código <span className="font-mono text-slate-300">{ejemplar.codigoInterno}</span>
             {!editando && ejemplar.ubicacion && <> · {ejemplar.ubicacion}</>}
+            {ejemplar.libro.editorial && <> · {ejemplar.libro.editorial}</>}
           </p>
         </div>
 

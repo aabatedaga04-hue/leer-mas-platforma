@@ -191,9 +191,11 @@ BEGIN
 
     UPDATE public.ejemplar SET estado = 'prestado' WHERE id_ejemplar = p_id_ejemplar;
 
+    -- El ejemplar es de una edición (database/obra_ediciones.sql).
     SELECT o.titulo INTO v_titulo
-    FROM public.obra o
-    WHERE o.id_obra = v_ejemplar.id_libro;
+    FROM public.edicion ed
+    JOIN public.obra o ON o.id_obra = ed.id_obra
+    WHERE ed.id_edicion = v_ejemplar.id_edicion;
 
     INSERT INTO public.notificacion (id_usuario_destino, tipo, contenido, referencia_id)
     VALUES (

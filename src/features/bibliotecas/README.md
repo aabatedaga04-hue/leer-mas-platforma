@@ -16,7 +16,14 @@
 
 Correr `database/bibliotecas_cu08_cu16.sql` en el SQL Editor de Supabase,
 después de los scripts de CU01 (`cu01_autenticacion_registro.sql` y
-`cu01_politicas_transversales.sql`). Se puede volver a correr sin problema.
+`cu01_politicas_transversales.sql`). Se puede volver a correr sin problema,
+también después de `obra_ediciones.sql`.
+
+Un ejemplar es la copia física de una **edición** (`ejemplar.id_edicion`, ver
+`obra_ediciones.sql`): al registrarlo se elige el libro y, si tiene varias
+ediciones, cuál. `bibliotecasDatabase.test.js` corre los scripts del equipo en
+PGlite y prueba préstamo, devolución, sanción y baja:
+`node --test src/features/bibliotecas/*.test.js`.
 Agrega:
 
 - Estados de ejemplar `deteriorado` y `baja` (baja = eliminación lógica).

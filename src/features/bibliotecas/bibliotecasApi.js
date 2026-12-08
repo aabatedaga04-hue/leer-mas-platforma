@@ -136,17 +136,27 @@ export function estadoEfectivo(prestamo, hoy = fechaISO()) {
   return prestamo.fechaDevolucionEstimada < hoy ? ESTADO_PRESTAMO.ATRASADO : ESTADO_PRESTAMO.ACTIVO
 }
 
-const CAMPOS_LIBRO = 'id_obra, autor_texto, portada_url, isbn, obra ( titulo )'
+/**
+ * Un ejemplar es la copia física de una EDICIÓN concreta (tabla edicion, ver
+ * database/obra_ediciones.sql). La edición cuelga del libro, y el libro de la obra.
+ */
+const CAMPOS_EDICION =
+  'id_edicion, id_obra, titulo, isbn, editorial, anio_edicion, portada_url, libro ( autor_texto, obra ( titulo ) )'
 
-function normalizarLibro(libro) {
-  const datos = unoSolo(libro)
+/** Devuelve los datos para mostrar: título y autor de la obra; portada, ISBN y editorial de la edición. */
+function normalizarLibro(edicion) {
+  const datos = unoSolo(edicion)
   if (!datos) return { id: null, titulo: 'Libro no disponible', autor: null, portadaUrl: null }
+  const libro = unoSolo(datos.libro)
   return {
     id: datos.id_obra,
-    titulo: unoSolo(datos.obra)?.titulo ?? 'Sin título',
-    autor: datos.autor_texto,
+    idEdicion: datos.id_edicion,
+    titulo: unoSolo(libro?.obra)?.titulo ?? datos.titulo ?? 'Sin título',
+    autor: libro?.autor_texto ?? null,
     portadaUrl: datos.portada_url,
     isbn: datos.isbn,
+    editorial: datos.editorial,
+    anioEdicion: datos.anio_edicion,
   }
 }
 
@@ -160,7 +170,7 @@ function normalizarEjemplar(fila) {
     codigoInterno: fila.codigo_interno,
     ubicacion: fila.ubicacion,
     estado: fila.estado,
-    libro: normalizarLibro(fila.libro),
+    libro: normalizarLibro(fila.edicion),
   }
 }
 
@@ -169,7 +179,7 @@ export async function listarEjemplaresPropios() {
   const idBiblioteca = await idUsuarioActual()
   const { data, error } = await supabase
     .from('ejemplar')
-    .select(`id_ejemplar, codigo_interno, ubicacion, estado, libro ( ${CAMPOS_LIBRO} )`)
+    .select(`id_ejemplar, codigo_interno, ubicacion, estado, edicion ( ${CAMPOS_EDICION} )`)
     .eq('id_biblioteca', idBiblioteca)
     .neq('estado', ESTADO_EJEMPLAR.BAJA)
     .order('id_ejemplar', { ascending: false })
@@ -203,15 +213,40 @@ export async function buscarLibrosCatalogados(texto) {
   }))
 }
 
-export async function registrarEjemplar({ idLibro, codigoInterno, ubicacion, estado = ESTADO_EJEMPLAR.DISPONIBLE }) {
+/** Ediciones de un libro del catálogo, para elegir de cuál es el ejemplar. */
+export async function listarEdiciones(idObra) {
+  const { data, error } = await supabase
+    .from('edicion')
+    .select('id_edicion, titulo, isbn, editorial, anio_edicion')
+    .eq('id_obra', idObra)
+    .order('id_edicion')
+
+  if (error) throw traducirError(error, 'cargar las ediciones')
+  return (data ?? []).map((fila) => ({
+    id: fila.id_edicion,
+    titulo: fila.titulo,
+    isbn: fila.isbn,
+    editorial: fila.editorial,
+    anio: fila.anio_edicion,
+  }))
+}
+
+/** Texto corto para identificar una edición: "Editorial, 2005 · ISBN 978…". */
+export function describirEdicion(edicion) {
+  const partes = [[edicion.editorial, edicion.anio ?? edicion.anioEdicion].filter(Boolean).join(', ')]
+  if (edicion.isbn) partes.push(`ISBN ${edicion.isbn}`)
+  return partes.filter(Boolean).join(' · ') || edicion.titulo || 'Edición sin datos'
+}
+
+export async function registrarEjemplar({ idEdicion, codigoInterno, ubicacion, estado = ESTADO_EJEMPLAR.DISPONIBLE }) {
   const idBiblioteca = await idUsuarioActual()
-  if (!idLibro) throw new BibliotecasError('Elegí un libro del catálogo.')
+  if (!idEdicion) throw new BibliotecasError('Elegí el libro y su edición.')
   if (!codigoInterno?.trim()) throw new BibliotecasError('El código interno es obligatorio.')
   if (!ESTADOS_ELEGIBLES.includes(estado)) throw new BibliotecasError('Elegí un estado inicial válido.')
 
   const { error } = await supabase.from('ejemplar').insert({
     id_biblioteca: idBiblioteca,
-    id_libro: idLibro,
+    id_edicion: idEdicion,
     codigo_interno: codigoInterno.trim(),
     ubicacion: ubicacion?.trim() || null,
     estado,
@@ -279,7 +314,7 @@ function normalizarPrestamo(fila) {
           id: ejemplar.id_ejemplar,
           codigoInterno: ejemplar.codigo_interno,
           ubicacion: ejemplar.ubicacion,
-          libro: normalizarLibro(ejemplar.libro),
+          libro: normalizarLibro(ejemplar.edicion),
           biblioteca: biblioteca
             ? { nombre: biblioteca.nombre, direccion: biblioteca.direccion }
             : null,
@@ -291,7 +326,7 @@ function normalizarPrestamo(fila) {
 const CAMPOS_PRESTAMO =
   'id_prestamo, fecha_prestamo, fecha_devolucion_estimada, fecha_devolucion_real, estado, ' +
   'lector_escritor ( id_usuario, apodo ), ' +
-  `ejemplar!inner ( id_ejemplar, id_biblioteca, codigo_interno, ubicacion, biblioteca ( nombre, direccion ), libro ( ${CAMPOS_LIBRO} ) )`
+  `ejemplar!inner ( id_ejemplar, id_biblioteca, codigo_interno, ubicacion, biblioteca ( nombre, direccion ), edicion ( ${CAMPOS_EDICION} ) )`
 
 /** Préstamos de los ejemplares de la biblioteca logueada. */
 export async function listarPrestamosBiblioteca({ soloAbiertos = false } = {}) {
