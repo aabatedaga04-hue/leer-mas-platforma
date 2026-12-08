@@ -169,6 +169,29 @@ BEGIN
         RAISE EXCEPTION 'Es obligatorio aceptar los terminos y la politica de privacidad';
     END IF;
 
+    IF COALESCE(NEW.raw_user_meta_data->>'terminos_version', '') <> 'MVP-1'
+       OR COALESCE(NEW.raw_user_meta_data->>'privacidad_version', '') <> 'MVP-1' THEN
+        RAISE EXCEPTION 'La version de las politicas no es valida';
+    END IF;
+    IF length(trim(COALESCE(NEW.raw_user_meta_data->>'pais', ''))) NOT BETWEEN 1 AND 100
+       OR length(trim(COALESCE(NEW.raw_user_meta_data->>'provincia', ''))) NOT BETWEEN 1 AND 120
+       OR length(trim(COALESCE(NEW.raw_user_meta_data->>'localidad', ''))) NOT BETWEEN 1 AND 150
+       OR COALESCE(NEW.raw_user_meta_data->>'telefono', '') !~ '^\+[0-9-]{1,8} [0-9 ()-]{6,20}$' THEN
+        RAISE EXCEPTION 'Completa telefono y ubicacion validos';
+    END IF;
+    IF v_tipo = 'biblioteca' AND (
+        length(trim(COALESCE(NEW.raw_user_meta_data->>'nombre_institucion', ''))) NOT BETWEEN 1 AND 150
+        OR length(trim(COALESCE(NEW.raw_user_meta_data->>'direccion', ''))) NOT BETWEEN 1 AND 255
+    ) THEN
+        RAISE EXCEPTION 'Completa el nombre y la direccion de la biblioteca';
+    END IF;
+    IF v_tipo = 'editorial' AND (
+        length(trim(COALESCE(NEW.raw_user_meta_data->>'nombre_fantasia', ''))) NOT BETWEEN 1 AND 150
+        OR length(trim(COALESCE(NEW.raw_user_meta_data->>'razon_social', ''))) NOT BETWEEN 1 AND 150
+    ) THEN
+        RAISE EXCEPTION 'Completa nombre de fantasia y razon social de la editorial';
+    END IF;
+
     IF v_tipo = 'lector_escritor' AND (
         length(trim(COALESCE(NEW.raw_user_meta_data->>'nombre', ''))) NOT BETWEEN 1 AND 100
         OR length(trim(COALESCE(NEW.raw_user_meta_data->>'apellido', ''))) NOT BETWEEN 1 AND 100

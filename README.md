@@ -4,7 +4,7 @@ Plataforma web de la Fundación Literaria Comunitaria para descubrir obras, publ
 
 ## Requisitos
 
-- Node.js 20 o superior.
+- Node.js 24 LTS para usar el mismo entorno de desarrollo y pruebas que CI.
 - Un proyecto de Supabase con autenticación por correo habilitada.
 - Una clave de Google Books API para probar el catálogo externo.
 
@@ -34,8 +34,9 @@ Plataforma web de la Fundación Literaria Comunitaria para descubrir obras, publ
 
 ## Base de datos
 
-- Proyecto nuevo: ejecutar `database/schema_LEER_supabase.sql` y después los dos scripts de CU01 indicados abajo. El esquema base se conserva igual al de `main` para evitar conflictos con otros módulos.
-- Proyecto con el esquema base ya creado: ejecutar `database/cu01_autenticacion_registro.sql` y luego `database/cu01_politicas_transversales.sql`, en ese orden y sin habilitar registros entre ambos pasos.
+- Proyecto nuevo: ejecutar `database/schema_LEER_supabase.sql` y después los tres scripts de CU01 indicados abajo. El esquema base se conserva igual al de `main` para evitar conflictos con otros módulos.
+- Proyecto con el esquema base ya creado: ejecutar `database/cu01_autenticacion_registro.sql`, `database/cu01_politicas_transversales.sql` y `database/cu01_cierre_seguridad.sql`, en ese orden y sin habilitar registros entre los pasos.
+- Ejecutar `database/cu01_verificar_despliegue.sql` al terminar. La guía de despliegue, contratos compartidos y pruebas reales está en `src/features/usuarios/CU01-integracion.md`.
 - `cu01_politicas_transversales.sql` limita las acciones de cuentas pendientes en tablas de Contenido y Bibliotecas. Requiere revisión de los responsables de esos módulos antes de integrarse a `main`.
 - `database/cu01_mejoras_registro.sql` es solo para una instalación donde ya se hubiera ejecutado una versión anterior del primer script de CU01; no se ejecuta después de la versión actual.
 - Los demás scripts de `database/` agregan funciones, vistas y datos del catálogo.
@@ -45,7 +46,7 @@ Para el CU01, configurar en Supabase Auth:
 - Confirmación de correo habilitada.
 - URLs locales permitidas: `http://localhost:5173/**` y `http://127.0.0.1:5173/**`.
 - URLs de recuperación locales: `http://localhost:5173/restablecer-contrasena` y `http://127.0.0.1:5173/restablecer-contrasena`.
-- Contraseña mínima del servidor de al menos 8 caracteres. La aplicación además exige una mayúscula, una minúscula y un carácter especial.
+- Contraseña: mínimo 8 caracteres, mayúscula A-Z, minúscula a-z, número 0-9 y símbolo ASCII. Configurar en Supabase el preset correspondiente y mantenerlo igual en la web y la función institucional. Ver `src/features/usuarios/CU01-politica-contrasenas.md`.
 
 El registro consulta el catálogo público de CountriesNow para ofrecer países, prefijos telefónicos y localidades normalizadas. No requiere una clave adicional y muestra un error recuperable si el servicio no está disponible.
 
@@ -69,6 +70,7 @@ El identificador del proyecto se obtiene en el panel de Supabase; no es una clav
 ## Verificación antes de publicar una rama
 
 ```bash
+npm test
 npm run lint
 npm run build
 ```

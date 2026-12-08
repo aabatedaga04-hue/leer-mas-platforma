@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { supabase } from '../../supabaseClient'
 import { AuthContext } from './authContext'
@@ -15,10 +15,16 @@ export function AuthProvider({ children }) {
   const [solicitud, setSolicitud] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
+  const versionCarga = useRef(0)
+  const sesionVigente = useRef(null)
 
   const cargarCuenta = useCallback(async (sesionActual) => {
+    const version = ++versionCarga.current
+    sesionVigente.current = sesionActual ?? null
     setSesion(sesionActual ?? null)
     setError(null)
+    setPerfil(null)
+    setSolicitud(null)
 
     if (!sesionActual?.user) {
       setPerfil(null)
@@ -34,35 +40,53 @@ export function AuthProvider({ children }) {
         perfilActual?.tipo_usuario === 'biblioteca' || perfilActual?.tipo_usuario === 'editorial'
           ? await obtenerSolicitudInstitucional(sesionActual.user.id)
           : null
+      if (version !== versionCarga.current) return null
       setPerfil(perfilActual)
       setSolicitud(solicitudActual)
       return perfilActual
     } catch (fallo) {
+      if (version !== versionCarga.current) return null
       setError(fallo)
       setPerfil(null)
       setSolicitud(null)
       return null
     } finally {
-      setCargando(false)
+      if (version === versionCarga.current) setCargando(false)
     }
   }, [])
 
   useEffect(() => {
     let vigente = true
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (vigente) cargarCuenta(data.session)
+    const versionInicial = versionCarga.current
+    supabase.auth.getSession().then(({ data, error: errorSesion }) => {
+      if (!vigente || versionCarga.current !== versionInicial) return
+      if (errorSesion) throw errorSesion
+      cargarCuenta(data.session)
+    }).catch(() => {
+      if (vigente && versionCarga.current === versionInicial) {
+        setError(new Error('No pudimos recuperar tu sesión. Volvé a ingresar.'))
+        setCargando(false)
+      }
     })
 
     const { data } = supabase.auth.onAuthStateChange((_evento, siguienteSesion) => {
       // Se difiere la consulta de perfil para no bloquear internamente el callback de Auth.
       setTimeout(() => {
-        if (vigente) cargarCuenta(siguienteSesion)
+        if (!vigente) return
+        // signIn ya inicia la carga; el evento duplicado no debe cancelarla.
+        if (siguienteSesion?.access_token
+            && siguienteSesion.access_token === sesionVigente.current?.access_token
+            && ['INITIAL_SESSION', 'SIGNED_IN', 'TOKEN_REFRESHED'].includes(_evento)) return
+        cargarCuenta(siguienteSesion)
       }, 0)
     })
 
     return () => {
       vigente = false
+      // Es un contador de solicitudes, no una referencia a un nodo del DOM.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      versionCarga.current++
       data.subscription.unsubscribe()
     }
   }, [cargarCuenta])
@@ -81,7 +105,7 @@ export function AuthProvider({ children }) {
     await cargarCuenta(null)
   }, [cargarCuenta])
 
-  const refrescar = useCallback(async () => cargarCuenta(sesion), [cargarCuenta, sesion])
+  const refrescar = useCallback(async () => cargarCuenta(sesionVigente.current), [cargarCuenta])
 
   const valor = useMemo(
     () => ({

@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom'
 
 import { actualizarContrasena, validarContrasena } from './authApi'
 import { PasswordChecklist, PasswordInput, PasswordMatch } from './PasswordFields'
+import { useAuth } from './useAuth'
 
 export default function RestablecerContrasena() {
+  const { cargando, estaAutenticado } = useAuth()
   const [contrasena, setContrasena] = useState('')
   const [confirmacion, setConfirmacion] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -15,6 +17,10 @@ export default function RestablecerContrasena() {
 
   const enviar = async (evento) => {
     evento.preventDefault()
+    if (!estaAutenticado) {
+      setError('El enlace venció o no es válido. Solicitá un nuevo correo de recuperación.')
+      return
+    }
     if (!contrasenaValida) {
       setError('La contraseña no cumple todos los requisitos de seguridad.')
       return
@@ -43,6 +49,13 @@ export default function RestablecerContrasena() {
         <div className="mt-6 space-y-4">
           <p role="status" className="rounded-lg bg-emerald-950/40 p-4 text-sm text-emerald-200">La contraseña fue actualizada correctamente.</p>
           <Link to="/ingresar" className="text-sm font-semibold text-(--color-brand-cream) hover:underline">Ir al inicio de sesión</Link>
+        </div>
+      ) : cargando ? (
+        <p role="status" className="mt-6 text-slate-300">Validando el enlace de recuperación…</p>
+      ) : !estaAutenticado ? (
+        <div className="mt-6 space-y-4">
+          <p role="alert" className="text-sm text-red-200">El enlace venció o no es válido. Solicitá uno nuevo para continuar.</p>
+          <Link to="/recuperar-contrasena" className="text-sm font-semibold text-(--color-brand-cream) hover:underline">Solicitar un nuevo enlace</Link>
         </div>
       ) : (
         <form onSubmit={enviar} className="mt-7 space-y-5">

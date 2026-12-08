@@ -1,4 +1,5 @@
-import { supabase } from '../../supabaseClient'
+import { supabase } from '../../supabaseClient.js'
+import { MENSAJE_ENLACE_USADO } from './enlaceVerificacion.js'
 
 export const VERSION_TERMINOS = 'MVP-1'
 export const VERSION_PRIVACIDAD = 'MVP-1'
@@ -31,14 +32,25 @@ export class AuthError extends Error {
 }
 export function obtenerEstadoContrasena(contrasena = '') {
   return [
-    { id: 'longitud', etiqueta: '8 caracteres como mínimo', cumple: contrasena.length >= 8 },
-    { id: 'mayuscula', etiqueta: 'Una letra mayúscula', cumple: /[A-ZÁÉÍÓÚÑ]/.test(contrasena) },
-    { id: 'minuscula', etiqueta: 'Una letra minúscula', cumple: /[a-záéíóúñ]/.test(contrasena) },
-    { id: 'especial', etiqueta: 'Un carácter especial', cumple: /[^\p{L}\p{N}\s]/u.test(contrasena) },
+    { id: 'longitud', etiqueta: '8 caracteres como mínimo', cumple: [...contrasena].length >= 8 },
+    { id: 'mayuscula', etiqueta: 'Una mayúscula de A a Z', cumple: /[A-Z]/.test(contrasena) },
+    { id: 'minuscula', etiqueta: 'Una minúscula de a a z', cumple: /[a-z]/.test(contrasena) },
+    { id: 'numero', etiqueta: 'Un número del 0 al 9', cumple: /[0-9]/.test(contrasena) },
+    { id: 'especial', etiqueta: 'Un símbolo como !, @ o #', cumple: /[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]/.test(contrasena) },
+    ...(new TextEncoder().encode(contrasena).byteLength > 72
+      ? [{ id: 'maximo', etiqueta: 'Acortá la contraseña: supera el tamaño permitido.', cumple: false }]
+      : []),
   ]
 }
 
 function traducirError(error, respaldo = 'No fue posible completar la operación.') {
+  if (error?.code === 'weak_password') {
+    return new AuthError('La contraseña no cumple los requisitos de seguridad.', { code: error.code, cause: error })
+  }
+  if (error?.code === 'otp_expired') return new AuthError(MENSAJE_ENLACE_USADO, { code: error.code, cause: error })
+  if (error?.code === 'email_address_not_authorized') {
+    return new AuthError('El servicio de correo no habilita envíos a esa dirección. Contactá a la administración.', { code: error.code, cause: error })
+  }
   const mensaje = error?.message ?? ''
   const coincidencia = MENSAJES_AUTH.find(([patron]) => patron.test(mensaje))
   return new AuthError(coincidencia?.[1] ?? respaldo, { cause: error })
@@ -154,6 +166,9 @@ export async function registrarUsuario(datos, documentos = []) {
   })
 
   if (error) throw traducirError(error, 'No fue posible crear la cuenta.')
+  if (!data?.user || data.user.identities?.length === 0) {
+    throw new AuthError('Ya existe una cuenta asociada a ese correo electrónico.')
+  }
   return data
 }
 
@@ -198,6 +213,17 @@ export async function reenviarVerificacion(email) {
   if (error) throw traducirError(error, 'No fue posible reenviar el correo.')
 }
 
+export async function confirmarCorreo(tokenHash) {
+  if (typeof tokenHash !== 'string' || !tokenHash.trim() || tokenHash.length > 2048) {
+    throw new AuthError('El enlace de verificación no es válido.')
+  }
+  // Tipo fijo: esta pantalla nunca consume enlaces de recuperación u otros flujos.
+  const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email' })
+  if (error) throw traducirError(error, 'No fue posible verificar el correo. Solicitá un nuevo enlace.')
+  if (!data?.session) throw new AuthError('No pudimos iniciar la sesión de verificación. Intentá ingresar con tu cuenta.')
+  return data
+}
+
 export async function solicitarRecuperacion(email) {
   const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
     redirectTo: urlAplicacion('/restablecer-contrasena'),
@@ -211,6 +237,10 @@ export async function actualizarContrasena(contrasena) {
 
   const { error } = await supabase.auth.updateUser({ password: contrasena })
   if (error) throw traducirError(error, 'No fue posible actualizar la contraseña.')
+  const { error: errorSalida } = await supabase.auth.signOut({ scope: 'global' })
+  if (errorSalida) {
+    throw new AuthError('La contraseña fue actualizada, pero no pudimos cerrar las sesiones. Cerrá sesión antes de volver a ingresar.', { cause: errorSalida })
+  }
 }
 
 export async function obtenerPerfil(idUsuario) {
@@ -260,7 +290,7 @@ export function validarDocumentos(documentos) {
   if (archivos.some((archivo) => archivo.type !== 'application/pdf')) {
     return 'Los dos archivos deben estar en formato PDF.'
   }
-  if (archivos.some((archivo) => archivo.size > TAMANO_MAXIMO_DOCUMENTO)) {
+  if (archivos.some((archivo) => archivo.size <= 0 || archivo.size > TAMANO_MAXIMO_DOCUMENTO)) {
     return 'Cada archivo PDF puede pesar como máximo 10 MB.'
   }
   return null
