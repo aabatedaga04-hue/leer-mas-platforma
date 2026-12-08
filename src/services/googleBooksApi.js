@@ -76,6 +76,110 @@ function extraerIsbn(identifiers = []) {
   return isbn13?.identifier || isbn10?.identifier || null
 }
 
+// ---------------------------------------------------------------------------
+// Sinopsis
+// ---------------------------------------------------------------------------
+
+const ENTIDADES = {
+  amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ',
+  laquo: '«', raquo: '»', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’',
+  mdash: '—', ndash: '–', hellip: '…', iexcl: '¡', iquest: '¿',
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', uuml: 'ü', ntilde: 'ñ',
+  Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Uuml: 'Ü', Ntilde: 'Ñ',
+}
+
+/** Google a veces manda la descripción con HTML (<p>, <br>, <b>, &quot;). */
+function quitarHtml(texto) {
+  return texto
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>\s*/gi, '\n\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (entidad, codigo) => {
+      if (codigo[0] === '#') {
+        const numero = codigo[1].toLowerCase() === 'x' ? parseInt(codigo.slice(2), 16) : parseInt(codigo.slice(1), 10)
+        return Number.isFinite(numero) ? String.fromCodePoint(numero) : entidad
+      }
+      // Distingue mayúsculas: &Aacute; es Á y &aacute; es á.
+      return ENTIDADES[codigo] ?? ENTIDADES[codigo.toLowerCase()] ?? entidad
+    })
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
+ * Repara el "mojibake" de UTF-8 leído como Latin-1 ("pÃ¡gina" -> "página").
+ * Es reversible: si el texto entero vuelve a decodificar como UTF-8 válido,
+ * era eso. Si no, se deja como estaba.
+ */
+function repararMojibake(texto) {
+  if (!/[ÃÂ][\u0080-¿]/.test(texto)) return texto
+  const codigos = Array.from(texto, (c) => c.charCodeAt(0))
+  if (codigos.some((c) => c > 0xff)) return texto
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(codigos))
+  } catch {
+    return texto
+  }
+}
+
+// Palabras frecuentes y propias de cada idioma. Las que comparten el
+// castellano y otra lengua romance ("la", "un", "con", "del", "se") no se
+// cuentan: no ayudan a distinguir y hacían pasar un texto italiano.
+const PALABRAS = {
+  es: 'el los las y que por para su sus como más pero fue este esta porque entre cuando muy sin sobre también hasta hay donde quien desde todo nos durante ni contra ese eso ante ellos esto antes algunos qué unos yo otro otras otra él tanto esa estos mucho quienes nada muchos cual poco ella estar estas algunas algo nosotros novela historia cuenta obra',
+  it: 'il di che è per non sono della delle degli dei nel nella nei gli questo questa anche più alla alle hanno essere suo sua loro dopo ancora molto tutto quando dove perché ed lui lei romanzo storia racconta opera',
+  pt: 'não uma com os das dos ao pelo pela seu você também mais muito foi são ele ela isso do da em na à romance história conta',
+  fr: 'le les des est et une dans pour pas qui sur au avec ce il elle sont ses mais du où leur cette sa été être roman histoire raconte',
+  en: 'the and of to in is that it for was on are as with his they be at one have this from or had by but not what all were we when your can said there an which she do their if will up other about out many then them these so some her would make like him into time has look two more write go see number way could people my than first been who its now find long down day did get come made may part novel story life',
+}
+const CONJUNTOS = Object.fromEntries(Object.entries(PALABRAS).map(([idioma, lista]) => [idioma, new Set(lista.split(' '))]))
+
+// Letras que delatan un idioma: la ñ y los signos de apertura al castellano,
+// la ã/õ al portugués, la ê/â/ô al francés, las vocales con acento grave al
+// italiano (que casi no usa el agudo).
+const SENALES = [
+  ['es', /[ñ¿¡]/i, 3],
+  ['es', /[áíú]/i, 1],
+  ['pt', /[ãõ]/i, 3],
+  ['fr', /[êâôûœ]/i, 2],
+  ['it', /[àèìòù]/i, 2],
+]
+
+/**
+ * ¿El texto está en castellano? Cuenta palabras propias de cada idioma y lo
+ * acepta si el castellano gana a todos (inglés, italiano, portugués, francés).
+ * El campo `language` de Google es de la edición y no garantiza nada: una
+ * edición marcada "es" puede traer la descripción en otro idioma.
+ */
+export function pareceCastellano(texto) {
+  const puntos = Object.fromEntries(Object.keys(CONJUNTOS).map((idioma) => [idioma, 0]))
+  for (const palabra of texto.toLowerCase().match(/\p{L}+/gu) ?? []) {
+    for (const [idioma, conjunto] of Object.entries(CONJUNTOS)) {
+      if (conjunto.has(palabra)) puntos[idioma] += 1
+    }
+  }
+  for (const [idioma, patron, valor] of SENALES) {
+    if (patron.test(texto)) puntos[idioma] += valor
+  }
+  const { es, ...otros } = puntos
+  return es > 0 && es > Math.max(...Object.values(otros))
+}
+
+/**
+ * Sinopsis presentable o null. Se descarta la que:
+ *   - trae caracteres de reemplazo (�): la fuente perdió las tildes y no hay
+ *     forma segura de recuperarlas ("Garc�a" puede ser cualquier cosa);
+ *   - no está en castellano: la plataforma es en castellano.
+ * Null hace que se use la de otra edición o que la ficha diga que no tiene.
+ */
+export function limpiarSinopsis(texto) {
+  if (!texto) return null
+  const limpio = repararMojibake(quitarHtml(String(texto)))
+  if (!limpio || limpio.includes('�') || /[ÃÂ][\u0080-¿]/.test(limpio)) return null
+  return pareceCastellano(limpio) ? limpio : null
+}
+
 /**
  * Aplana un volumen de Google Books a la forma que usa la app.
  *
@@ -93,7 +197,8 @@ export function normalizarVolumen(volumen) {
     subtitulo: info.subtitle ?? null,
     autores: info.authors ?? [],
     autorTexto: info.authors?.length ? info.authors.join(', ') : null,
-    sinopsis: info.description ?? null,
+    // Limpia, en castellano y sin tildes rotas; si no, null (ver limpiarSinopsis).
+    sinopsis: limpiarSinopsis(info.description),
     portadaUrl: normalizarPortada(info.imageLinks),
     isbn: extraerIsbn(info.industryIdentifiers),
     editorial: info.publisher ?? null,
@@ -189,7 +294,7 @@ export function esMismaObra(a, b) {
 }
 
 /** Qué tan completa está una ficha, para elegir de dónde tomar los datos faltantes. */
-function puntajeDeVolumen(volumen) {
+export function puntajeDeVolumen(volumen) {
   return (
     (volumen.portadaUrl ? 8 : 0) +
     (volumen.sinopsis ? 4 : 0) +
@@ -212,6 +317,10 @@ function anioDeVolumen(volumen) {
  * la de 1846. Pero las ediciones viejas suelen ser registros escaneados sin
  * portada ni sinopsis, así que los huecos se rellenan con la edición más
  * completa del grupo. Queda el año correcto y los mejores datos disponibles.
+ *
+ * La ficha fundida es para mostrar. Las ediciones tal como vinieron viajan en
+ * `ediciones`: al catalogar se guardan esas, nunca la mezcla (un ISBN tomado
+ * de una edición y una editorial de otra no describen ninguna edición real).
  */
 function fusionarEdiciones(ediciones, idiomaPreferido) {
   const masAntigua = ediciones.reduce((a, b) => (anioDeVolumen(b) < anioDeVolumen(a) ? b : a))
@@ -224,12 +333,21 @@ function fusionarEdiciones(ediciones, idiomaPreferido) {
     ? ediciones.find((e) => e.idioma === idiomaPreferido && e.sinopsis)
     : null
 
-  const sinopsis = enIdioma?.sinopsis ?? masAntigua.sinopsis ?? masCompleta.sinopsis ?? null
+  // Las sinopsis ya vienen filtradas (castellano, sin tildes rotas). Si la de
+  // las ediciones preferidas no pasó el filtro, cualquier otra del grupo sirve:
+  // es la misma obra.
+  const sinopsis =
+    enIdioma?.sinopsis ??
+    masAntigua.sinopsis ??
+    masCompleta.sinopsis ??
+    ediciones.find((e) => e.sinopsis)?.sinopsis ??
+    null
 
-  if (masAntigua === masCompleta && sinopsis === masAntigua.sinopsis) return masAntigua
+  if (masAntigua === masCompleta && sinopsis === masAntigua.sinopsis) return { ...masAntigua, ediciones }
 
   return {
     ...masAntigua,
+    ediciones,
     sinopsis,
     portadaUrl: masAntigua.portadaUrl ?? masCompleta.portadaUrl,
     isbn: masAntigua.isbn ?? masCompleta.isbn,

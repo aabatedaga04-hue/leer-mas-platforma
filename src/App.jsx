@@ -12,6 +12,7 @@ import AuthModal from './features/usuarios/AuthModal'
 import CatalogoBuscador from './features/contenido/CatalogoBuscador'
 import FichaObra from './features/contenido/FichaObra'
 import PerfilAutor from './features/contenido/PerfilAutor'
+import MisListas from './features/contenido/MisListas'
 import GestionPrestamos from './features/bibliotecas/GestionPrestamos'
 import { AuthProvider } from './features/usuarios/AuthProvider'
 import { ControlesSesion, DesviarCuentaPendiente } from './features/usuarios/ControlesSesion'
@@ -78,6 +79,12 @@ function AppContent() {
               Catálogo
             </NavLink>
 
+            {estaActivo && perfil?.tipo_usuario === 'lector_escritor' && (
+              <NavLink to="/mis-listas" className={clasesNav}>
+                Mis listas
+              </NavLink>
+            )}
+
             {estaActivo && perfil?.tipo_usuario === 'biblioteca' && (
               <NavLink to="/gestion-prestamos" className={clasesNav}>
                 Gestión Préstamos
@@ -112,6 +119,10 @@ function AppContent() {
                 tipos de autor: de libros (por nombre) y de la plataforma (por id). */}
             <Route path="/autor/libro/:nombre" element={<PerfilAutor />} />
             <Route path="/autor/:idAutor" element={<PerfilAutor />} />
+
+            {/* CU06a. Sin RutaProtegida a propósito: sin sesión la vista invita
+                a ingresar en vez de redirigir. */}
+            <Route path="/mis-listas" element={<MisListas />} />
 
             <Route
               path="/gestion-prestamos"

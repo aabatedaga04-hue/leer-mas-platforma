@@ -44,13 +44,14 @@ Plataforma web de la Fundación Literaria Comunitaria para descubrir obras, publ
 Para el CU01, configurar en Supabase Auth:
 
 - Confirmación de correo habilitada.
-- URLs locales permitidas: `http://localhost:5173/**` y `http://127.0.0.1:5173/**`.
-- URLs de recuperación locales: `http://localhost:5173/restablecer-contrasena` y `http://127.0.0.1:5173/restablecer-contrasena`.
+- Site URL local: `http://localhost:5173`. Autorizar únicamente estas cuatro redirecciones, sin comodines: `/verificar-correo` y `/restablecer-contrasena` tanto en `http://localhost:5173` como en `http://127.0.0.1:5173`.
 - Contraseña: mínimo 8 caracteres, mayúscula A-Z, minúscula a-z, número 0-9 y símbolo ASCII. Configurar en Supabase el preset correspondiente y mantenerlo igual en la web y la función institucional. Ver `src/features/usuarios/CU01-politica-contrasenas.md`.
 
 El registro consulta el catálogo público de CountriesNow para ofrecer países, prefijos telefónicos y localidades normalizadas. No requiere una clave adicional y muestra un error recuperable si el servicio no está disponible.
 
 El script crea el bucket privado `documentacion-institucional`. Cada Biblioteca o Editorial adjunta exactamente dos archivos PDF de hasta 10 MB al registrarse y luego verifica su correo para consultar la solicitud.
+
+La revisión incremental `database/cu01_permisos_solicitudes.sql` acota los grants de dos RPC administrativas existentes de CU16. Se entrega para revisión compartida: no reemplaza esas funciones y aborta si sus definiciones cambiaron desde la auditoría. No aplicar el esquema base ni recrear usuarios para este ajuste. Su validación remota con ROLLBACK y los pendientes de publicación están registrados en `src/features/usuarios/CU01-integracion.md`.
 
 ### Registro institucional con documentos
 
