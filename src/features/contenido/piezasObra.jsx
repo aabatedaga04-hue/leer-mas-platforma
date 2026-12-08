@@ -98,11 +98,25 @@ export function EtiquetaTipo({ tipo }) {
  * ellos (y para los Libros sin portada cacheada) se compone una tapa
  * tipográfica con la inicial del título en lugar de un ícono genérico.
  */
+/**
+ * Las portadas de Google Books se guardan como miniatura (zoom=1, 128 px de
+ * ancho) y se ven borrosas. El parámetro fife pide la misma imagen a más
+ * resolución, hasta la que Google tenga. Se aplica al mostrar, no al guardar,
+ * así también mejoran las portadas ya cargadas en la base.
+ *
+ * Límite conocido: en algunos libros escaneados (por ejemplo, una edición de
+ * Rayuela) la versión grande es la portadilla interior en vez de la tapa.
+ */
+function portadaEnAlta(url) {
+  if (!url || !url.startsWith('https://books.google.') || url.includes('fife=')) return url
+  return `${url}&fife=w400-h600`
+}
+
 export function PortadaObra({ obra, className = 'h-24 w-16' }) {
   if (obra.portadaUrl) {
     return (
       <img
-        src={obra.portadaUrl}
+        src={portadaEnAlta(obra.portadaUrl)}
         alt={`Portada de ${obra.titulo}`}
         loading="lazy"
         className={`${className} shrink-0 rounded-sm object-cover ring-1 ring-slate-700/70`}

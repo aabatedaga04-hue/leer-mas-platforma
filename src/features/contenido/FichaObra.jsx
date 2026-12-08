@@ -39,7 +39,7 @@ import { rutaAutorDeLibro, separarAutores } from './autoresApi'
 import EdicionesObra from './EdicionesObra'
 import ResenasObras from './ResenasObras'
 import { Estrellas, EtiquetaTipo, PortadaObra, formatearFecha } from './piezasObra'
-import { obtenerVolumenPorId } from '../../services/googleBooksApi'
+import { obtenerVolumenPorId, tituloBaseDeObra } from '../../services/googleBooksApi'
 import { supabase } from '../../supabaseClient'
 
 const CLASES_FOCO =
@@ -220,15 +220,21 @@ export default function FichaObra() {
 
         // Año e idioma originales se refinan aparte, sin bloquear la ficha:
         // mientras tanto se muestran los de la edición que trajo la búsqueda.
+        // Si la edición es una traducción ("Death in the Andes"), el título
+        // pasa a ser el de la obra en castellano, el mismo que se guardaría al
+        // catalogarla. El de la edición se sigue viendo en la lista de ediciones.
         resolverObraOriginal(volumen, { signal })
-          .then(({ anio, idioma }) => {
+          .then(({ anio, idioma, tituloObra }) => {
             if (signal.aborted) return
+            const esTraduccion =
+              tituloObra && tituloBaseDeObra(tituloObra) !== tituloBaseDeObra(volumen.titulo)
             setObra((actual) =>
               actual
                 ? {
                     ...actual,
                     fechaPublicacionOriginal: anio ?? actual.fechaPublicacionOriginal,
                     idioma: idioma ?? actual.idioma,
+                    ...(esTraduccion && { titulo: tituloObra }),
                   }
                 : actual,
             )

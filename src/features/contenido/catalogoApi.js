@@ -16,7 +16,7 @@
  */
 
 import { supabase } from '../../supabaseClient'
-import { generoDesdeCategorias } from './generos'
+import { generoDesdeCategorias, resolverFiltroGenero } from './generos'
 import {
   buscarVolumenes,
   esMismaObra,
@@ -286,8 +286,11 @@ async function consultarObras({ palabras, genero, tipo, orden, direccion, pagina
     consulta = consulta.or(`${columnaTitulo}.ilike.${patron},${columnaAutor}.ilike.${patron}`)
   }
 
-  if (genero) {
-    consulta = consulta.eq('genero', genero)
+  // Un género del filtro agrupa varios valores guardados: "Novela y ficción"
+  // incluye las obras con "Ficción" y con "Novela".
+  const filtroGenero = resolverFiltroGenero(genero)
+  if (filtroGenero) {
+    consulta = consulta.in('genero', filtroGenero.equivalentes)
   }
 
   if (tipo === TIPO_OBRA.ESCRITO || tipo === TIPO_OBRA.LIBRO) {
@@ -310,30 +313,6 @@ async function consultarObras({ palabras, genero, tipo, orden, direccion, pagina
     obras: (data ?? []).map(normalizarObra),
     total: count ?? 0,
   }
-}
-
-/**
- * Géneros presentes en el catálogo, para poblar el filtro.
- * Postgres tiene DISTINCT pero PostgREST no lo expone, así que traemos la
- * columna y deduplicamos acá. Aceptable con el volumen de obras previsto.
- */
-export async function obtenerGeneros({ signal } = {}) {
-  let consulta = supabase
-    .from(VISTA)
-    .select('genero')
-    .not('genero', 'is', null)
-    .order('genero', { ascending: true })
-    .limit(1000)
-
-  if (signal) consulta = consulta.abortSignal(signal)
-
-  const { data, error } = await consulta
-  if (error) {
-    if (fueCancelada(error, signal)) throw errorDeCancelacion()
-    throw traducirErrorSupabase(error, 'cargar los géneros')
-  }
-
-  return [...new Set((data ?? []).map((fila) => fila.genero).filter(Boolean))]
 }
 
 /** CU04 — Datos locales de una obra puntual. Devuelve null si no existe. */
@@ -978,6 +957,7 @@ const obrasResueltas = new Map()
  *   anio        año de primera publicación, como texto ("1844"), o null
  *   wikidataId  identidad de la obra en Wikidata ("Q191838"), o null
  *   tituloObra  título de la obra en castellano según Wikidata, o null
+ *   tituloOriginal  título de la publicación original según Wikidata, o null
  *
  * El año sale de estas fuentes, en orden:
  *
@@ -1042,6 +1022,7 @@ export async function resolverObraOriginal(volumen, { signal } = {}) {
       anio: anioGoogle ? String(anioGoogle) : null,
       wikidataId: null,
       tituloObra: null,
+      tituloOriginal: null,
       idioma: null,
       articuloWikipedia: null,
     }
@@ -1051,6 +1032,7 @@ export async function resolverObraOriginal(volumen, { signal } = {}) {
     anio: anio ? String(anio) : null,
     wikidataId: wikidata?.id ?? null,
     tituloObra: wikidata?.titulo ?? null,
+    tituloOriginal: wikidata?.tituloOriginal ?? null,
     // Idioma original de la obra; el de la edición puede ser una traducción.
     idioma: wikidata?.idioma ?? null,
     articuloWikipedia: wikidata?.articulo ?? null,
@@ -1227,27 +1209,65 @@ export async function obtenerEdicionesDeObra(idObra, { signal } = {}) {
 }
 
 /**
+ * Títulos con los que se buscan las ediciones de una obra: el que tiene, más
+ * el castellano y el original según Wikidata. Una traducción ("Death in the
+ * Andes") no se parece a su título original ("Lituma en los Andes"), así que
+ * buscando solo por uno nunca aparecen las ediciones del otro.
+ * Si Wikidata no responde o no la conoce, queda el título propio.
+ */
+async function titulosDeLaObra(obra, signal) {
+  const titulos = [obra.titulo]
+  try {
+    const wikidata = await buscarObraEnWikidata({ titulo: obra.titulo, autor: obra.autor }, { signal })
+    titulos.push(wikidata?.titulo, wikidata?.tituloOriginal)
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
+  }
+  // Sin repetidos: "El túnel" en castellano y original es una sola búsqueda.
+  const vistos = new Set()
+  return titulos.filter((titulo) => {
+    const base = titulo && tituloBaseDeObra(titulo)
+    if (!base || vistos.has(base)) return false
+    vistos.add(base)
+    return true
+  })
+}
+
+/**
  * Otras ediciones de la obra en Google Books, que todavía no están en el
  * catálogo. Sin filtro de idioma: las traducciones también son ediciones.
+ * Se busca por cada título de la obra (ver titulosDeLaObra), una consulta por
+ * título, y se listan primero las ediciones en castellano.
  * Se descartan las que no coinciden en título y autor, y las repetidas por
  * id de Google o ISBN.
  */
 export async function buscarOtrasEdiciones(obra, edicionesCatalogadas, { signal } = {}) {
   const autor = obra.autor?.split(',')[0]?.trim()
-  const termino = [`intitle:"${obra.titulo}"`, autor && `inauthor:"${autor}"`].filter(Boolean).join(' ')
+  const titulos = await titulosDeLaObra(obra, signal)
 
-  const { resultados } = await buscarVolumenes(termino, {
-    maxResultados: 40,
-    agrupar: false,
-    idioma: null,
-    signal,
-  })
+  // Si una consulta falla se usan las otras; solo se avisa si fallan todas.
+  const respuestas = await Promise.allSettled(
+    titulos.map((titulo) =>
+      buscarVolumenes([`intitle:"${titulo}"`, autor && `inauthor:"${autor}"`].filter(Boolean).join(' '), {
+        maxResultados: 40,
+        agrupar: false,
+        idioma: null,
+        signal,
+      }),
+    ),
+  )
+  if (signal?.aborted) throw errorDeCancelacion()
+  if (respuestas.every((r) => r.status === 'rejected')) throw respuestas[0].reason
+  const resultados = respuestas.flatMap((r) => (r.status === 'fulfilled' ? r.value.resultados : []))
 
   const vistosId = new Set(edicionesCatalogadas.map((e) => e.googleBooksId).filter(Boolean))
   const vistosIsbn = new Set(edicionesCatalogadas.map((e) => e.isbn).filter(Boolean))
   const otras = []
   for (const volumen of resultados) {
-    if (!esMismaObra({ titulo: obra.titulo, autor: obra.autor }, { titulo: volumen.titulo, autor: volumen.autorTexto })) continue
+    const deEstaObra = titulos.some((titulo) =>
+      esMismaObra({ titulo, autor: obra.autor }, { titulo: volumen.titulo, autor: volumen.autorTexto }),
+    )
+    if (!deEstaObra) continue
     // Sin portada no se listan: no se distinguen de un vistazo.
     if (!volumen.portadaUrl) continue
     if (vistosId.has(volumen.googleBooksId) || (volumen.isbn && vistosIsbn.has(volumen.isbn))) continue
@@ -1255,8 +1275,11 @@ export async function buscarOtrasEdiciones(obra, edicionesCatalogadas, { signal 
     if (volumen.isbn) vistosIsbn.add(volumen.isbn)
     otras.push(volumen)
   }
-  // Primero las más completas: con portada e ISBN son más fáciles de reconocer.
-  return otras.sort((a, b) => puntajeDeVolumen(b) - puntajeDeVolumen(a)).slice(0, 12)
+  // Primero las de castellano y, entre ellas, las más completas: con portada
+  // e ISBN son más fáciles de reconocer.
+  return otras
+    .sort((a, b) => (b.idioma === 'es') - (a.idioma === 'es') || puntajeDeVolumen(b) - puntajeDeVolumen(a))
+    .slice(0, 12)
 }
 
 /**

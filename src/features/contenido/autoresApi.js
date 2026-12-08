@@ -17,7 +17,7 @@ import { supabase } from '../../supabaseClient'
 import { CatalogoError, TIPO_OBRA, normalizarObra, obraDesdeVolumen } from './catalogoApi'
 import { buscarVolumenes, esMismaObra, tituloBaseDeObra } from '../../services/googleBooksApi'
 import { palabrasDelNombre } from '../../services/wikipediaAutoresApi'
-import { WikidataNoDisponible, obtenerTitulosDeObras } from '../../services/wikidataAutoresApi'
+import { WikidataNoDisponible, obtenerObrasDelAutor } from '../../services/wikidataAutoresApi'
 
 const VISTA = 'vista_obra_busqueda'
 // Lo que necesita el perfil: tarjeta de obra (portada, título, género,
@@ -167,16 +167,23 @@ export async function buscarObrasExternasDeAutor(nombre, { obrasLocales = [], wi
   const palabras = palabrasDelNombre(nombre)
   if (palabras.length === 0) return { obras: [], verificadas: false }
 
-  // Títulos confirmados por Wikidata. Sin ellos no hay cómo descartar
+  // Obras confirmadas por Wikidata. Sin ellas no hay cómo descartar
   // homónimos, así que no se muestra nada de afuera.
-  let titulosConfirmados = []
+  let obrasConfirmadas = []
   try {
-    titulosConfirmados = await obtenerTitulosDeObras(wikidataId, { signal })
+    obrasConfirmadas = await obtenerObrasDelAutor(wikidataId, { signal })
   } catch (error) {
     if (!(error instanceof WikidataNoDisponible)) throw error
   }
-  const confirmados = new Set(titulosConfirmados.map(tituloBaseDeObra).filter(Boolean))
-  if (confirmados.size === 0) return { obras: [], verificadas: false }
+  // Cualquier título de la obra (castellano, original o inglés) lleva a ella.
+  const obraPorTitulo = new Map()
+  for (const obra of obrasConfirmadas) {
+    for (const titulo of obra.titulos) {
+      const base = tituloBaseDeObra(titulo)
+      if (base && !obraPorTitulo.has(base)) obraPorTitulo.set(base, obra)
+    }
+  }
+  if (obraPorTitulo.size === 0) return { obras: [], verificadas: false }
 
   // Nombre sin iniciales: Google no encuentra "Ernesto R. Sábato" entre comillas
   // si la edición dice "Ernesto Sabato".
@@ -190,21 +197,37 @@ export async function buscarObrasExternasDeAutor(nombre, { obrasLocales = [], wi
     signal,
   })
 
+  // Una entrada por obra, aunque Google traiga ediciones en varios idiomas
+  // ("Lituma en los Andes" y "Death in the Andes"). Se prefiere la edición en
+  // castellano; si no hay, la primera por relevancia. El título que se ve es
+  // siempre el de la obra en castellano, el mismo que muestra su ficha.
+  const elegidas = new Map()
+  for (const volumen of resultados) {
+    if (!volumen.portadaUrl) continue
+    if (!volumen.autores.some((autor) => mismoNombre(autor, nombre))) continue
+    const obra = obraPorTitulo.get(tituloBaseDeObra(volumen.titulo))
+    if (!obra) continue
+    const yaElegida = elegidas.get(obra.id)
+    if (!yaElegida || (yaElegida.volumen.idioma !== 'es' && volumen.idioma === 'es')) {
+      elegidas.set(obra.id, { obra, volumen })
+    }
+  }
+
+  // Las que ya están en el catálogo se muestran desde ahí, no se repiten.
+  const yaCatalogada = (obra) =>
+    obrasLocales.some(
+      (local) =>
+        (local.wikidataId && local.wikidataId === obra.id) ||
+        obra.titulos.some((titulo) => esMismaObra({ titulo: local.titulo, autor: local.autor }, { titulo, autor: nombre })),
+    )
+
   return {
     verificadas: true,
-    obras: resultados
-      .filter((volumen) => volumen.portadaUrl)
-      .filter((volumen) => volumen.autores.some((autor) => mismoNombre(autor, nombre)))
-      .filter((volumen) => confirmados.has(tituloBaseDeObra(volumen.titulo)))
-      .filter(
-        (volumen) =>
-          !obrasLocales.some((obra) =>
-            esMismaObra({ titulo: obra.titulo, autor: obra.autor }, { titulo: volumen.titulo, autor: volumen.autorTexto }),
-          ),
-      )
+    obras: [...elegidas.values()]
+      .filter(({ obra }) => !yaCatalogada(obra))
       // Se conserva el volumen: la ficha externa lo recibe por el state del
       // enlace y no tiene que volver a pedirlo (igual que en el catálogo).
-      .map((volumen) => ({ ...obraDesdeVolumen(volumen), volumen })),
+      .map(({ obra, volumen }) => ({ ...obraDesdeVolumen(volumen), titulo: obra.titulo, volumen })),
   }
 }
 
