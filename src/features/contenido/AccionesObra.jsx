@@ -14,14 +14,14 @@ import { BookMarked, Check, Heart, Library, Link2, Loader2, Share2, Star } from 
 
 import {
   TIPO_OBRA,
-  agregarObraALista,
   alternarFavorito,
   alternarRecomendada,
+  describirEdicion,
   estaEnFavoritos,
   estaRecomendadaPorEditorial,
-  obtenerListasDelUsuario,
   registrarEjemplar,
 } from './catalogoApi'
+import AgregarALista from './AgregarALista'
 
 const CLASES_FOCO =
   'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--color-brand-cream) focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950'
@@ -31,10 +31,16 @@ const CLASES_BOTON =
   `text-slate-300 transition-colors hover:border-(--color-brand-secondary) ` +
   `hover:text-(--color-brand-cream) disabled:cursor-not-allowed disabled:opacity-40 ${CLASES_FOCO}`
 
-export default function AccionesObra({ obra, perfil, onCambio }) {
+export default function AccionesObra({
+  obra,
+  perfil,
+  ediciones,
+  onCambio,
+  onCatalogar,
+  onCatalogadaEnListas,
+}) {
   const [favorito, setFavorito] = useState(null)
   const [recomendada, setRecomendada] = useState(false)
-  const [listas, setListas] = useState([])
   const [enCurso, setEnCurso] = useState(null)
   const [aviso, setAviso] = useState(null)
   const [error, setError] = useState(null)
@@ -53,9 +59,6 @@ export default function AccionesObra({ obra, perfil, onCambio }) {
     if (esLector) {
       estaEnFavoritos(obra.id, { signal })
         .then((valor) => !signal.aborted && setFavorito(valor))
-        .catch(() => {})
-      obtenerListasDelUsuario({ signal })
-        .then((valor) => !signal.aborted && setListas(valor))
         .catch(() => {})
     }
 
@@ -165,6 +168,12 @@ export default function AccionesObra({ obra, perfil, onCambio }) {
           </button>
         )}
 
+        {/* ---- CU06b: listas personales ----
+            Resuelve sesión y rol con useAuth: sin sesión invita a ingresar,
+            y para otros roles no se muestra. En una obra no catalogada,
+            guardarla en una lista la cataloga. */}
+        <AgregarALista obra={obra} onCatalogar={onCatalogar} onCatalogada={onCatalogadaEnListas} />
+
         {/* ---- Editorial ---- */}
         {esEditorial && (
           <button
@@ -198,41 +207,11 @@ export default function AccionesObra({ obra, perfil, onCambio }) {
         )}
       </div>
 
-      {/* ---- Agregar a una lista ---- */}
-      {esLector && listas.length > 0 && (
-        <div className="flex flex-wrap items-end gap-2">
-          <div>
-            <label htmlFor="lista-destino" className="mb-1 block text-xs text-slate-500">
-              Agregar a una lista
-            </label>
-            <select
-              id="lista-destino"
-              defaultValue=""
-              disabled={enCurso === 'lista'}
-              onChange={(evento) => {
-                const idLista = evento.target.value
-                evento.target.value = ''
-                if (!idLista) return
-                ejecutar('lista', async () => {
-                  await agregarObraALista(Number(idLista), obra.id)
-                  anunciar('Agregada a la lista.')
-                })
-              }}
-              className={`rounded-md border border-slate-700 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 ${CLASES_FOCO}`}
-            >
-              <option value="">Elegí una lista…</option>
-              {listas.map((lista) => (
-                <option key={lista.id} value={lista.id}>
-                  {lista.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      )}
-
-      {/* ---- Biblioteca: alta de ejemplar ---- */}
-      {esBiblioteca && esLibro && (
+      {/* ---- Biblioteca: alta de ejemplar ----
+          El ejemplar es de una edición concreta. Con una sola edición se
+          preselecciona; con varias hay que elegir, para no registrar la copia
+          de bolsillo como si fuera la anotada. */}
+      {esBiblioteca && esLibro && obra.id && ediciones?.length > 0 && (
         <form
           className="flex flex-wrap items-end gap-2 rounded-lg border border-slate-800 bg-slate-900/40 p-3"
           onSubmit={(evento) => {
@@ -241,7 +220,7 @@ export default function AccionesObra({ obra, perfil, onCambio }) {
             const formulario = evento.currentTarget
             ejecutar('ejemplar', async () => {
               await registrarEjemplar({
-                idLibro: obra.id,
+                idEdicion: Number(datos.get('edicion')),
                 codigoInterno: String(datos.get('codigo') ?? ''),
                 ubicacion: String(datos.get('ubicacion') ?? ''),
               })
@@ -251,6 +230,30 @@ export default function AccionesObra({ obra, perfil, onCambio }) {
             })
           }}
         >
+          <div className="min-w-0 basis-full">
+            <label htmlFor="ejemplar-edicion" className="mb-1 block text-xs text-slate-500">
+              Edición
+            </label>
+            <select
+              id="ejemplar-edicion"
+              name="edicion"
+              required
+              defaultValue={ediciones.length === 1 ? String(ediciones[0].id) : ''}
+              className={`w-full rounded-md border border-slate-700 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 ${CLASES_FOCO}`}
+            >
+              {ediciones.length > 1 && (
+                <option value="" disabled>
+                  Elegí la edición del ejemplar
+                </option>
+              )}
+              {ediciones.map((edicion) => (
+                <option key={edicion.id} value={edicion.id}>
+                  {edicion.titulo && edicion.titulo !== obra.titulo ? `${edicion.titulo} — ` : ''}
+                  {describirEdicion(edicion)}
+                </option>
+              ))}
+            </select>
+          </div>
           <div>
             <label htmlFor="ejemplar-codigo" className="mb-1 block text-xs text-slate-500">
               Código interno
