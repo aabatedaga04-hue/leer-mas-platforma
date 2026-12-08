@@ -18,7 +18,7 @@ La consulta autenticada `capacidades` informa qué operaciones están habilitada
 
 1. Publicar `supabase/functions/seguridad-cuenta/{index.ts,handler.js}` desde la fuente versionada con el conector o CLI. `verify_jwt=false` es intencional porque el cuerpo autentica cada solicitud con Auth; no elimina la exigencia de Bearer ni la reautenticación. Se usa la clave pública disponible en el entorno, nunca una clave administrativa.
 2. Mantener los orígenes exactos en APP_ORIGIN; no modificar `registro-institucional` ni sus permisos. El cambio de contraseña no necesita columnas nuevas ni modificaciones globales de Auth.
-3. Para activar correo, aplicar `database/cu02_sincronizar_correo.sql` después de comparar el proyecto actual. El trigger solo sincroniza el email que Auth confirma, sin backfill ni UPDATE directo del cliente. El conflicto de unicidad revierte la misma transacción. No reemplaza los triggers de alta/activación de CU01.
+3. `database/cu02_sincronizar_correo.sql` ya está aplicado, como se registra abajo. El trigger solo sincroniza el email que Auth confirma, sin backfill ni UPDATE directo del cliente. El conflicto de unicidad revierte la misma transacción. No reemplaza los triggers de alta/activación de CU01. No repetir su instalación en este proyecto.
 4. Agregar en Auth las dos redirecciones exactas `http://localhost:5173/confirmar-cambio-correo` y `http://127.0.0.1:5173/confirmar-cambio-correo`, conservando las cuatro existentes.
 5. Solo después habilitar `CU02_CAMBIO_CORREO_HABILITADO=true` en el entorno de la función y completar el recorrido real con ambas casillas. No desactivar la confirmación segura para facilitar una prueba. La personalización de SMTP/remitente/idioma sigue pospuesta por el usuario.
 
@@ -29,7 +29,13 @@ La consulta autenticada `capacidades` informa qué operaciones están habilitada
 - Chromium aislado con respuestas ficticias: claves distintas no llegan al servidor, contraseña actual incorrecta, correo duplicado conservando borrador, confirmación de descarte, cambio de contraseña/cierre/retorno al ingreso, vistas móviles y acceso a la previsualización de una cuenta pendiente. Sin errores React. No son cambios de credenciales de cuentas reales.
 - La previsualización solo queda exenta del desvío institucional en DEV y en `/vista-previa-cu02`. Las rutas reales siguen protegidas y la previsualización no invoca cambios de seguridad.
 
-El despliegue y las comprobaciones HTTP reales se registran debajo cuando se ejecutan; las pruebas locales no acreditan por sí solas un cambio real de contraseña o correo.
+## Registro remoto
+
+- Fuente `e6c71c5fb99ae1ef35f4ea712fc4f58ab3d7a4e4`. Se creó `seguridad-cuenta`, versión 1, estado ACTIVE, con los dos archivos versionados. Ambos coinciden con la fuente recuperada después de publicar, normalizando finales de línea. No se reemplazó `registro-institucional` (continúa versión 2).
+- El despliegue conserva verificación de sesión y clave actual en el cuerpo. Cambio de contraseña habilitado; correo deshabilitado por defecto hasta completar las dos redirecciones y habilitar su bandera. El conector disponible no expone edición de la configuración Auth ni de secretos: no se usó el navegador del usuario ni se solicitó un token personal para evitar esa limitación.
+- Siete comprobaciones HTTP reales aprobadas: OPTIONS 200, GET 405, sin sesión 401, origen ajeno 403, Bearer inválido 401, clave débil 400 y cuerpo excesivo 400. CORS y mensajes propios en español correctos. Todas se detuvieron antes de autenticar una clave válida o modificar credenciales; no se enviaron emails ni se crearon cuentas.
+- Sincronización confirmada aplicada desde el SQL de la misma fuente mediante migración `20261208020216`, `cu02_sincronizacion_correo_confirmado` (7 de diciembre, 23:02:16, hora argentina). El lote abortaba si ya existían los objetos nuevos o cambiaba la huella de alta de CU01. Trigger activo, ejecución directa del cliente revocada y huellas de CU01/CU16 conservadas. No hubo backfill ni cambios de correo reales.
+- Las pruebas locales, de navegador interceptado y de rechazo HTTP no acreditan todavía un cambio real de credenciales de un titular. Ese recorrido permanece pendiente junto a las comprobaciones autenticadas de perfil/Storage. No se opera ni convierte la Biblioteca pendiente del usuario para facilitarlo.
 
 ## Siguientes funciones de CU02
 
