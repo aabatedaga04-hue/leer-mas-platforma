@@ -22,6 +22,6 @@ Ejecutar `npm test`, `npm run lint` y `npm run build` antes de publicar cambios.
 
 ## Fuera de esta etapa
 
-La conexión de fotografía/logotipo, biografía, intereses/géneros, enlaces, contacto público, obras publicadas y visibilidad se describe en `CU02-etapa-2.md`. Su modelo incremental está preparado para revisión del equipo y todavía no está aplicado al Supabase compartido. Siguen pendientes las obras recomendadas de Editorial, el cambio verificado de correo, la seguridad desde Mi perfil, las solicitudes institucionales y la desactivación.
+La conexión de fotografía/logotipo, biografía, intereses/géneros, enlaces, contacto público, obras publicadas y visibilidad se describe en `CU02-etapa-2.md`; su modelo ya está aplicado al Supabase compartido. La seguridad desde Mi perfil y el cambio verificado de correo se describen en `CU02-etapa-3.md`. Las funciones restantes de CU02 se mantienen explícitas en esos documentos.
 
 La migración y el recorrido completo no están probados contra el Supabase compartido; no considerarlos desplegados hasta ejecutar el SQL y probar con cuentas reales de los tres tipos.

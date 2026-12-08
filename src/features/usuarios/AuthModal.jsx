@@ -428,6 +428,8 @@ function Registro() {
 
 export default function AuthModal() {
   const [vista, setVista] = useState('ingreso')
+  const ubicacion = useLocation()
+  const { avisoSeguridad } = useAuth()
   const esIngreso = vista === 'ingreso'
   return (
     <section className={`mx-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-2xl transition-[max-width] sm:p-8 ${esIngreso ? 'max-w-lg' : 'max-w-4xl'}`}>
@@ -436,6 +438,7 @@ export default function AuthModal() {
         <h1 className="mt-2 font-serif text-3xl text-(--color-brand-cream)">{esIngreso ? 'Ingresá a LEER+' : 'Creá tu cuenta'}</h1>
         <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-400">{esIngreso ? 'Accedé a tu biblioteca, tus escritos y tu comunidad.' : 'Elegí cómo querés participar de la comunidad y completá tus datos.'}</p>
       </header>
+      {esIngreso && (ubicacion.state?.contrasenaActualizada === true || avisoSeguridad === 'contrasena_actualizada') && <p role="status" className="mb-5 rounded-xl border border-emerald-700/40 bg-emerald-950/30 p-3 text-sm text-emerald-100">Contraseña actualizada. Ingresá con tu contraseña nueva.</p>}
       <div className="mb-8 grid grid-cols-2 rounded-xl bg-slate-950/70 p-1" role="tablist" aria-label="Acceso a la cuenta">
         {[['ingreso', 'Ingresar'], ['registro', 'Registrarse']].map(([valor, etiqueta]) => (
           <button key={valor} type="button" role="tab" aria-selected={vista === valor} onClick={() => setVista(valor)} className={`rounded-lg px-4 py-2.5 text-sm font-semibold transition ${vista === valor ? 'bg-(--color-brand-primary) text-white shadow' : 'text-slate-400 hover:text-white'}`}>{etiqueta}</button>

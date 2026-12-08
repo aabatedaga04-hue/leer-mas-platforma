@@ -17,6 +17,7 @@ import { ControlesSesion, DesviarCuentaPendiente } from './features/usuarios/Con
 import DocumentoLegalMvp from './features/usuarios/DocumentoLegalMvp'
 import EstadoSolicitud from './features/usuarios/EstadoSolicitud'
 import MiPerfil from './features/usuarios/MiPerfil'
+import ConfirmarCambioCorreo from './features/usuarios/ConfirmarCambioCorreo'
 import VerPerfilPublico from './features/usuarios/VerPerfilPublico'
 import RecuperarContrasena from './features/usuarios/RecuperarContrasena'
 import RestablecerContrasena from './features/usuarios/RestablecerContrasena'
@@ -107,6 +108,7 @@ function AppContent() {
             <Route path="/" element={<LandingPage onIngresar={() => navegar('/ingresar')} />} />
             <Route path="/ingresar" element={estaActivo ? <Navigate to="/catalogo" replace /> : <AuthModal />} />
             <Route path="/verificar-correo" element={<VerificarCorreo />} />
+            <Route path="/confirmar-cambio-correo" element={<ConfirmarCambioCorreo />} />
             <Route path="/recuperar-contrasena" element={<RecuperarContrasena />} />
             <Route path="/restablecer-contrasena" element={<RestablecerContrasena />} />
             <Route path="/estado-solicitud" element={<EstadoSolicitud />} />

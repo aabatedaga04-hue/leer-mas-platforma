@@ -16,7 +16,10 @@ const ETIQUETAS_ROL = {
 export function DesviarCuentaPendiente() {
   const { cargando, estaAutenticado, estaPendiente } = useAuth()
   const ubicacion = useLocation()
-  const permitidas = ['/estado-solicitud', '/verificar-correo', '/restablecer-contrasena', '/terminos', '/privacidad']
+  const permitidas = ['/estado-solicitud', '/verificar-correo', '/confirmar-cambio-correo', '/restablecer-contrasena', '/terminos', '/privacidad']
+
+  // Solo datos ficticios en desarrollo; no omite la proteccion de /mi-perfil.
+  if (import.meta.env.DEV && ubicacion.pathname === '/vista-previa-cu02') return null
 
   if (!cargando && estaAutenticado && estaPendiente && !permitidas.includes(ubicacion.pathname)) {
     return <Navigate to="/estado-solicitud" replace />

@@ -50,7 +50,7 @@ before(async () => {
   await db.exec((await sql('schema_LEER_supabase.sql')).replace(/CREATE EXTENSION IF NOT EXISTS "pgcrypto";[^\n]*/, ''))
   for (const archivo of ['vista_obra_busqueda.sql','fn_catalogar_libro.sql','fecha_publicacion_original.sql','orden_por_anio.sql','ficha_obra_completa.sql',
     'cu01_autenticacion_registro.sql','cu01_politicas_transversales.sql','cu01_cierre_seguridad.sql','cu02_perfil_basico.sql',
-    'cu02_perfil_publico.sql','cu02_catalogo_preferencias.sql']) await db.exec(await sql(archivo))
+    'cu02_perfil_publico.sql','cu02_catalogo_preferencias.sql','cu02_sincronizar_correo.sql']) await db.exec(await sql(archivo))
 })
 beforeEach(async () => { await db.exec('BEGIN'); await alta(lector); await alta(otra) })
 afterEach(async () => { await db.exec('ROLLBACK; RESET ROLE') })
@@ -219,4 +219,21 @@ test('CU02 editorial edita nombre comercial sin modificar razon social ni identi
   await assert.rejects(basico('nombre'), /no admite edicion/)
   await db.exec('ROLLBACK TO SAVEPOINT nombre_personal')
   assert.equal((await primera('SELECT razon_social FROM editorial WHERE id_usuario=$1',[institucion])).razon_social,'Legal SA')
+})
+
+test('CU02 sincroniza solo el correo confirmado por Auth y conserva el anterior mientras esta pendiente', async () => {
+  await db.exec('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_change text')
+  await db.query('UPDATE auth.users SET email_change=$1 WHERE id=$2',['nuevo@ejemplo.com',lector])
+  assert.equal((await primera('SELECT email FROM usuario WHERE id_usuario=$1',[lector])).email,`${lector}@ejemplo.com`)
+  await db.query('UPDATE auth.users SET email=$1 WHERE id=$2',['nuevo@ejemplo.com',lector])
+  assert.equal((await primera('SELECT email FROM usuario WHERE id_usuario=$1',[lector])).email,'nuevo@ejemplo.com')
+  await identidad(lector)
+  await assert.rejects(db.exec("UPDATE usuario SET email='otra@ejemplo.com'"),/permission denied/)
+})
+
+test('CU02 conflicto de correo revierte Auth y perfil en una sola transaccion', async () => {
+  await db.exec('SAVEPOINT correo_duplicado')
+  await assert.rejects(db.query('UPDATE auth.users SET email=$1 WHERE id=$2',[`${otra}@ejemplo.com`,lector]), /duplicate key/)
+  await db.exec('ROLLBACK TO SAVEPOINT correo_duplicado')
+  assert.equal((await primera('SELECT email FROM auth.users WHERE id=$1',[lector])).email,`${lector}@ejemplo.com`)
 })

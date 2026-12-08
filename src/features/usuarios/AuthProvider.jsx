@@ -15,6 +15,7 @@ export function AuthProvider({ children }) {
   const [solicitud, setSolicitud] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
+  const [avisoSeguridad, setAvisoSeguridad] = useState(null)
   const versionCarga = useRef(0)
   const sesionVigente = useRef(null)
 
@@ -93,6 +94,7 @@ export function AuthProvider({ children }) {
 
   const iniciarSesion = useCallback(
     async (credenciales) => {
+      setAvisoSeguridad(null)
       const datos = await iniciarSesionApi(credenciales)
       const perfilActual = await cargarCuenta(datos.session)
       return perfilActual
@@ -100,8 +102,9 @@ export function AuthProvider({ children }) {
     [cargarCuenta],
   )
 
-  const cerrarSesion = useCallback(async () => {
+  const cerrarSesion = useCallback(async (opciones = {}) => {
     await cerrarSesionApi()
+    setAvisoSeguridad(opciones.contrasenaActualizada ? 'contrasena_actualizada' : null)
     await cargarCuenta(null)
   }, [cargarCuenta])
 
@@ -115,6 +118,7 @@ export function AuthProvider({ children }) {
       solicitud,
       cargando,
       error,
+      avisoSeguridad,
       estaAutenticado: Boolean(sesion?.user),
       estaActivo: perfil?.estado === 'activo',
       estaPendiente: perfil?.estado === 'pendiente',
@@ -122,7 +126,7 @@ export function AuthProvider({ children }) {
       cerrarSesion,
       refrescar,
     }),
-    [sesion, perfil, solicitud, cargando, error, iniciarSesion, cerrarSesion, refrescar],
+    [sesion, perfil, solicitud, cargando, error, avisoSeguridad, iniciarSesion, cerrarSesion, refrescar],
   )
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>

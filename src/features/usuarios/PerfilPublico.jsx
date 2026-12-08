@@ -1,6 +1,7 @@
 import { BookOpen, Camera, Check, ExternalLink, Eye, EyeOff, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import ConfirmarDescarte from './ConfirmarDescarte'
 import { limpiarValidacion, mostrarValidacionEspanol } from './formValidation'
 
 import {
@@ -147,6 +148,7 @@ export default function PerfilPublico({ perfil, onGuardar, onCambiarImagen, esVi
   const [error, setError] = useState(null)
   const [aviso, setAviso] = useState(null)
   const [guardando, setGuardando] = useState(false)
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false)
   const selectorImagen = useRef(null)
 
   useEffect(() => {
@@ -162,10 +164,15 @@ export default function PerfilPublico({ perfil, onGuardar, onCambiarImagen, esVi
     setAviso(null)
   }
 
-  const cancelar = () => {
+  const descartar = () => {
     setDatos(datosPublicosDesdePerfil(perfil))
     setCampoActivo(null)
     setError(null)
+    setConfirmarDescarte(false)
+  }
+  const cancelar = () => {
+    if (JSON.stringify(datos) !== JSON.stringify(datosPublicosDesdePerfil(perfil))) setConfirmarDescarte(true)
+    else descartar()
   }
 
   const actualizarEnlace = (indice, campo, valor) => {
@@ -344,6 +351,7 @@ export default function PerfilPublico({ perfil, onGuardar, onCambiarImagen, esVi
         </CampoPublico>
       </div>
       </fieldset>
+      <ConfirmarDescarte abierto={confirmarDescarte} onVolver={() => setConfirmarDescarte(false)} onDescartar={descartar} />
     </section>
   )
 }

@@ -2,7 +2,7 @@
 
 ## Alcance implementado
 
-Estado del 7 de diciembre de 2026: `/mi-perfil` incorpora lectura y guardado mediante RPC y Storage, con pruebas locales. **El SQL de esta etapa está preparado para revisión del equipo y todavía no se aplicó al Supabase compartido.** `/vista-previa-cu02` conserva los ejemplos sin sesión, solo en desarrollo y sin escrituras remotas.
+Estado del 7 de diciembre de 2026: `/mi-perfil` incorpora lectura y guardado mediante RPC y Storage. **El modelo de esta etapa ya está aplicado en `leer-mas-db`**, según el registro de abajo. `/vista-previa-cu02` conserva los ejemplos ficticios sin escrituras remotas y puede abrirse en desarrollo aunque la cuenta tenga una solicitud pendiente. No omite la protección de `/mi-perfil` ni existe en producción.
 
 - fotografía para la cuenta personal y logotipo para Biblioteca o Editorial;
 - biografía breve o descripción institucional;
@@ -33,9 +33,9 @@ El perfil personal es público por defecto. La ubicación y los medios de contac
 
 Esta decisión reemplaza, para la implementación, los fragmentos antiguos del CU02 que describen Lector y Autor como roles que se agregan o desactivan por separado. Antes de la entrega final se debe reflejar la unificación en la especificación funcional y en el DER.
 
-## Modelo incremental propuesto para el DER
+## Modelo incremental para el DER
 
-Los archivos `database/cu02_perfil_publico.sql` y `database/cu02_catalogo_preferencias.sql` preparan este modelo para revisión compartida, separado de `usuario` y del género del catálogo de obras:
+Los archivos `database/cu02_perfil_publico.sql` y `database/cu02_catalogo_preferencias.sql` contienen el modelo aplicado, separado de `usuario` y del género del catálogo de obras:
 
 - `perfil_publico`: relación 1 a 1 con `usuario`, con biografía/descripción, ruta de imagen y banderas de visibilidad;
 - `catalogo_preferencia_perfil`: clave compuesta `tipo/nombre` para géneros e intereses;
@@ -43,7 +43,7 @@ Los archivos `database/cu02_perfil_publico.sql` y `database/cu02_catalogo_prefer
 - horario institucional en el perfil de Biblioteca;
 - bucket de Storage con políticas que impidan escribir archivos de otras cuentas.
 
-Las selecciones se validan en servidor y se serializan bloqueando la fila del titular. El perfil tiene hasta cinco enlaces de presentación en JSONB, con nombre/URL validados. Se conserva y sincroniza la elección existente de `lector_escritor.perfil_publico` para respetar el contrato de CU04. La revisión del equipo debe incorporar esta extensión al DER compartido antes de aplicarla.
+Las selecciones se validan en servidor y se serializan bloqueando la fila del titular. El perfil tiene hasta cinco enlaces de presentación en JSONB, con nombre/URL validados. Se conserva y sincroniza la elección existente de `lector_escritor.perfil_publico` para respetar el contrato de CU04. Este diagrama y las claves descritas son la extensión versionada del DER para que el equipo mantenga sincronizada la documentación de la entrega.
 
 ```mermaid
 erDiagram
@@ -64,12 +64,25 @@ Primero se confirma la ruta nueva y después se borra la anterior. Si la respues
 2. Mantener Biblioteca y Editorial como cuentas exclusivamente institucionales, sin nombre/apellido de una persona como identidad de la cuenta.
 3. Aprobar formatos, peso máximo y criterio de visibilidad de imágenes.
 4. Actualizar DER y documentación funcional.
-5. Revisar y aplicar mediante SQL Editor, sin recrear el esquema base: `cu02_perfil_basico.sql`, `cu02_perfil_publico.sql`, `cu02_catalogo_preferencias.sql`. La RPC básica ya existe en remoto: comparar su definición antes de reemplazarla. No volver a ejecutar los scripts de CU01 sobre esta instalación.
+5. Para instalaciones nuevas con CU01/CU04, aplicar los archivos versionados sin recrear el esquema base: `cu02_perfil_basico.sql`, `cu02_perfil_publico.sql`, `cu02_catalogo_preferencias.sql`. En el proyecto actual ya están disponibles: no repetir el despliegue ni reemplazar la RPC básica sin comparar su definición. No volver a ejecutar los scripts de CU01 sobre esta instalación.
+
+## Registro del despliegue remoto
+
+El instructivo original permite a cada integrante diseñar y crear las tablas de su módulo directamente en la base común. La espera adicional de revisión previa para estas tablas propias era una precaución de esta rama, no una exigencia del instructivo. Con la continuación autónoma pedida por el usuario se aplicaron los archivos probados de `215db4e`, manteniendo la revisión del PR para integrar código en `main`.
+
+- Proyecto `oggoveqjdwaqpufnyntd`, activo. Migración registrada por el conector: `20261208013344`, nombre `cu02_perfil_publico_preferencias` (7 de diciembre, 22:33:44, hora argentina).
+- Se comprobó previamente la ausencia de las tres tablas, las cuatro funciones nuevas y el bucket. El lote volvió a verificar esas condiciones y las huellas de las dependencias existentes antes de crear objetos, para detenerse ante cambios concurrentes.
+- Fuente: `cu02_perfil_publico.sql` y `cu02_catalogo_preferencias.sql`, sin sus envolturas de transacción anidadas. El conector aplicó DDL transaccional y registró el lote; no se ejecutó `db push` ni se recreó el esquema.
+- RLS habilitada en las tres tablas; 32 géneros y 20 intereses; bucket privado de 5 MB con JPG/PNG/WebP. `authenticated` sin UPDATE directo del perfil y `anon` sin ejecución de la RPC de escritura. Privacidad anterior conservada.
+- Prueba remota de solo lectura con contexto de un lector activo: una fila propia, cero ajenas, RPC propia operativa y sin credenciales en la proyección pública. Prueba anónima: catálogo público, tabla privada inaccesible, perfil/imagen inexistentes sin datos.
+- HTTP real con cliente público: 52 opciones, tabla privada y edición anónima rechazadas con `42501`, perfil ficticio inexistente devuelve null. No se crearon cuentas ni se modificaron biografías o imágenes reales.
+- Las definiciones de CU01 (alta), RPC básica de CU02 y resolución CU16 conservaron sus huellas previas; no se reemplazaron funciones de los compañeros.
+- El asesor completa la revisión de seguridad. Señala los dos puntos de lectura pública intencional y cuatro RPC autenticadas de CU02 por ser SECURITY DEFINER; sus accesos están acotados y probados. No hay tablas de CU02 sin RLS. Referencias: [0028](https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable), [0029](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable). Los avisos previos de otros módulos/protección de claves filtradas permanecen sin cambios.
 
 ## Evidencia y alcance pendiente
 
 - 89 pruebas de Usuarios aprobadas, incluyendo doce de PostgreSQL CU02 y seis del servicio. La normalización LF de un fixture mantiene la huella auditada cuando Git para Windows escribe CRLF; no se debilitó el control remoto de huellas.
 - Lint y build correctos, con los avisos previos de Contenido y tamaño de bundle. Sin dependencias nuevas en la aplicación.
 - Chromium aislado: guardado por campo, error conservando borrador, recarga, rechazo de imagen falsa, carga/lectura/baja de imagen, perfil público y vistas institucionales/móviles sin desborde ni errores React. Las respuestas Auth/RPC/Storage se interceptaron con datos ficticios: **no son pruebas remotas**. Se inspeccionaron las capturas y corrigió el bloque de imagen móvil.
-- Inspección remota de solo lectura: la RPC básica existe; las tres tablas nuevas todavía no. No se modificaron cuentas, documentos ni funciones de otros módulos.
-- Pendientes para completar CU02: revisión/aplicación del modelo, recorridos reales con sesiones de los tres tipos y Storage, recomendaciones editoriales, cambio verificado de correo, seguridad desde el perfil, solicitudes institucionales y desactivación. Dominio/SMTP siguen pospuestos por el usuario. Esta entrega cierra la implementación local de la etapa 2, no CU02 completo.
+- El registro remoto anterior reemplaza la inspección inicial que aún no encontraba las tablas. Siguen pendientes recorridos HTTP autenticados de los tres tipos y Storage con sus titulares; las pruebas SQL no sustituyen ese recorrido.
+- Seguridad y cambio de correo se describen en `CU02-etapa-3.md`. Para completar CU02 aún faltan recomendaciones editoriales, resumen profesional/premios/distinciones de la especificación de Autor adaptada al rol único, solicitudes institucionales y desactivación. Dominio/SMTP siguen pospuestos por el usuario. No se declara CU02 completo.

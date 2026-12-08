@@ -7,6 +7,7 @@ import { actualizarPerfilBasico } from './perfilApi'
 import { validarCampoPerfil } from './perfilValidation'
 import PerfilPublico from './PerfilPublico'
 import PerfilPublicoConectado from './PerfilPublicoConectado'
+import SeguridadCuenta from './SeguridadCuenta'
 import SearchableSelect from './SearchableSelect'
 import { cargarLocalidades, cargarPaises, cargarProvincias } from './ubicacionesApi'
 import { useAuth } from './useAuth'
@@ -81,6 +82,7 @@ export default function MiPerfil({ perfilDemostracion = null, onGuardarVistaPrev
   const [error, setError] = useState(null)
   const [aviso, setAviso] = useState(null)
   const [editandoPublico, setEditandoPublico] = useState(false)
+  const [editandoSeguridad, setEditandoSeguridad] = useState(false)
   const solicitudLugar = useRef(0)
   const dialogoDescartar = useRef(null)
   const focoAnterior = useRef(null)
@@ -294,7 +296,7 @@ export default function MiPerfil({ perfilDemostracion = null, onGuardarVistaPrev
   const campo = (clave, etiqueta, valor, editor, opciones = {}) => (
     <CampoPerfil key={clave} etiqueta={etiqueta} valor={valor} activo={campoActivo === clave}
       onEditar={() => solicitarEdicion(clave)} onGuardar={guardar} onCancelar={cancelar}
-      guardando={guardando || cargandoLugar || editandoPublico} editor={editor} {...opciones} />
+      guardando={guardando || cargandoLugar || editandoPublico || editandoSeguridad} editor={editor} {...opciones} />
   )
   const entrada = (clave, etiqueta, opciones = {}) => (
     <input id={`perfil-${clave}`} aria-label={etiqueta} className={INPUT} value={datos[clave]}
@@ -329,7 +331,6 @@ export default function MiPerfil({ perfilDemostracion = null, onGuardarVistaPrev
             {entrada('apodo', 'Alias', { required: true, minLength: 3, maxLength: 50, autoFocus: true })}
             {estadoAlias && <p role="status" className={`mt-2 text-xs ${estadoAlias === 'disponible' ? 'text-emerald-300' : 'text-red-300'}`}>{estadoAlias === 'disponible' ? '✓ El alias está disponible.' : estadoAlias === 'ocupado' ? 'Ese alias ya está en uso.' : 'No pudimos comprobarlo. Se verificará al guardar.'}</p>}
           </>, { nota: perfilDemostracion ? 'La disponibilidad del alias no se comprueba en la vista previa.' : null })}
-          {campo('email', 'Correo de acceso', perfil.email, null, { editable: false, nota: 'Es el correo verificado que utilizás para ingresar.' })}
           {campo('telefono', 'Teléfono', perfil.telefono, <div className="flex gap-2">
             <input aria-label="Código de país" readOnly tabIndex={-1} value={telefono?.[1] ?? ''} className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-center text-sm text-slate-300" />
             <input id="perfil-telefono" aria-label="Número de teléfono" type="tel" inputMode="tel" required pattern="[0-9 ()-]{6,20}" title="Ingresá entre 6 y 20 caracteres usando números, espacios, paréntesis o guiones." value={telefono?.[2] ?? datos.telefono} onChange={(evento) => setDatos((actual) => ({ ...actual, telefono: `${telefono?.[1] ?? ''} ${evento.target.value}`.trim() }))} onInput={limpiarValidacion} onInvalid={(evento) => mostrarValidacionEspanol(evento, { patron: 'Ingresá entre 6 y 20 caracteres usando números, espacios, paréntesis o guiones.' })} className={INPUT} autoFocus />
@@ -361,8 +362,10 @@ export default function MiPerfil({ perfilDemostracion = null, onGuardarVistaPrev
       )}
 
       {onGuardarPerfilPublico
-        ? <PerfilPublico perfil={perfil} onGuardar={onGuardarPerfilPublico} esVistaPrevia bloqueado={Boolean(campoActivo)} onEditando={setEditandoPublico} />
-        : <PerfilPublicoConectado perfil={perfil} bloqueado={Boolean(campoActivo) || guardando} onEditando={setEditandoPublico} />}
+        ? <PerfilPublico perfil={perfil} onGuardar={onGuardarPerfilPublico} esVistaPrevia bloqueado={Boolean(campoActivo) || editandoSeguridad} onEditando={setEditandoPublico} />
+        : <PerfilPublicoConectado perfil={perfil} bloqueado={Boolean(campoActivo) || guardando || editandoSeguridad} onEditando={setEditandoPublico} />}
+
+      <SeguridadCuenta perfil={perfil} bloqueado={Boolean(campoActivo) || guardando || editandoPublico} onEditando={setEditandoSeguridad} esVistaPrevia={Boolean(perfilDemostracion)} />
 
       {campoPendiente !== null && (
         <div ref={dialogoDescartar} role="dialog" aria-modal="true" aria-labelledby="descartar-titulo" aria-describedby="descartar-descripcion" className="fixed inset-0 z-50 grid place-items-center bg-slate-950/80 p-4">
