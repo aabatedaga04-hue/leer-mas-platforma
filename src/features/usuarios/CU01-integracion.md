@@ -2,6 +2,12 @@
 
 **Definición actual de contraseña:** mínimo 8, mayúscula, minúscula, número y símbolo, según la revisión del usuario del 5 de diciembre de 2026. Reemplaza el acuerdo anterior sin número que aparece en el historial de auditoría. Ver `CU01-politica-contrasenas.md` para configuración y límites. SMTP, remitente e idioma de los correos siguen expresamente pendientes.
 
+**Estado actual — 7 de diciembre de 2026:** los PR #3 y #4 ya fueron integrados por fuera de esta sesión; `main` incluye CU01 y sus correcciones hasta `9ac2452`. El PR #7 reúne los ajustes posteriores en `feature/cu01-validacion-institucional`: limpieza, 74 pruebas aprobadas y propuesta acotada de permisos. GitHub Actions #21 aprobó el código `87e4db3`. Se entrega para revisión del equipo; esto no acredita los recorridos remotos pendientes ni un despliegue público. Las referencias a borrador y reglas anteriores en las entradas fechadas siguientes son históricas.
+
+**Próxima acción del equipo:** revisar el PR #7 y el SQL `cu01_permisos_solicitudes.sql`, que afecta dos funciones de CU16 y todavía no se aplicó permanentemente. La herramienta HTTP es opcional para completar evidencia: no se exige al usuario ejecutar ahora ese procedimiento técnico. Alta real de Editorial, recuperación con dos sesiones y descarga/aislamiento HTTP siguen pendientes; no se convierten en pruebas aprobadas por esta decisión. La revisión puede comenzar mientras se coordinan esos recorridos. No hay merge automático ni modificación de las funciones de otro módulo.
+
+**Alcance de este cierre:** por confirmación del usuario, dominio propio, alojamiento, SMTP/remitente e idioma se posponen. Se valida el módulo para el repositorio y el Supabase actuales del equipo. Una URL HTTPS del proveedor puede servir para un futuro despliegue sin comprar dominio; por ahora no se ha creado ese alojamiento ni una web pública nueva. Los términos MVP-1 siguen provisorios y deberán aprobarse antes de abrir el registro a usuarios generales.
+
 La implementación de interfaz y estado de sesión pertenece a `src/features/usuarios/`. `src/App.jsx` conserva su función de orquestador: conecta el proveedor de sesión, agrega las rutas de CU01 y muestra la navegación según estado/rol. `src/main.jsx`, `src/supabaseClient.js` y `database/schema_LEER_supabase.sql` permanecen iguales a `main`.
 
 ## Excepciones compartidas que requieren revisión
@@ -95,6 +101,54 @@ Al revisar el remoto se constató que el PR #3 ya fue integrado por fuera de est
 - La Edge Function desplegada rechazó los mismos cinco casos con 400; una contraseña válida de ocho avanzó hasta la validación de los dos PDF, que no se adjuntaron. Esas pruebas no completaron altas ni cargaron documentos.
 - Resultado local: **57 pruebas**, lint, build y comprobación Deno correctos, con los avisos previos de Contenido/bundle. En navegador se observaron los cinco requisitos, incluido el número, y el autocompletado `nickname`. Cambios y evidencia continúan en el PR #4, sin integrar automáticamente a `main`.
 
+### Validación documental y limpieza posterior a la integración — 5 de diciembre de 2026
+
+- Se volvió a consultar GitHub: PR #4 integrado en `9ac2452`, con el código probado en `953163c`. La nueva rama parte de ese `main`; no se modifica la rama de CU02 ni se reutiliza el PR cerrado para agregar cambios.
+- Siete solicitudes HTTP al handler desplegado: cero, uno y tres documentos; un archivo vacío; MIME `image/png` aunque el nombre/contenido aparentan PDF; firma falsa con MIME PDF; tamaño de 10 MB + 1 byte. Todas respondieron **400**, con el error esperado en español y CORS para el origen local correspondiente. Se alternaron `localhost:5173` y `127.0.0.1:5173`.
+- Las entradas eran ficticias y tenían al menos un error documental deliberado. Por el orden del handler desplegado, todas se detuvieron antes de consultar duplicados, ejecutar `signUp` o cargar archivos. No se realizaron altas completas ni envíos de correo; esta evidencia no sustituye probar dos PDF válidos.
+- Se eliminó `enviarDocumentacionInstitucional`, exportación del cliente sin consumidores en el repositorio. Intentaba usar la carga directa y la RPC antigua `fn_completar_solicitud_institucional`, permisos retirados por el cierre de seguridad. El único recorrido vigente continúa siendo adjuntar ambos PDF al formulario y enviarlos a `registro-institucional`; no se cambian pantallas, permisos, SQL ni el handler desplegado.
+- Se agregaron seis pruebas locales de aceptación: archivos inválidos sin consultas privadas; duplicados sin altas/borrados; rechazo de Auth sin efectos secundarios; fallo del segundo PDF que limpia solo el primero y la cuenta de esa alta; estado de COMMIT indeterminado que conserva cuenta/PDF y pide revisión; contraseña actualizada con fallo de salida global que no anuncia éxito completo. Resultado: **63 pruebas**, lint y build correctos, con los avisos preexistentes de Contenido y tamaño del bundle.
+- Los fallos de servicios se inyectan en las pruebas locales. No se provocaron cortes, limpiezas ni fallos deliberados sobre cuentas reales. Para continuar el alta institucional remota se solicitó una dirección autorizada del equipo que aún no tenga cuenta; no se sustituye la cuenta personal del usuario ni se agregan miembros para sortear la restricción del correo integrado.
+
+### Alta real de Biblioteca y aislamiento mediante conexión directa — 5 de diciembre de 2026
+
+- El usuario autorizó y confirmó la eliminación de su registro personal para reutilizar el mismo correo del equipo. Antes de la baja se comprobaron las referencias: solo existía el subtipo lector, sin obras, reseñas, listas, préstamos, publicaciones, solicitudes ni archivos asociados. Después se verificó la ausencia de Auth/perfil/subtipo y la disponibilidad del correo. No se eliminaron cuentas de compañeros ni se cambiaron sus roles.
+- El usuario completó personalmente el alta de Biblioteca, adjuntó dos PDF y confirmó el correo. La conexión directa del complemento Supabase quedó disponible y se comprobó `leer-mas-db` activo. No se necesita controlar el navegador para las comprobaciones siguientes.
+- Consulta de solo lectura: un perfil Biblioteca, identidad exclusivamente institucional sin nombre/apellido personales, correo confirmado a las **19:31:37 de Argentina**, una solicitud pendiente sin resolución, dos registros documentales válidos y sus dos objetos coincidentes en el bucket privado. Existe una notificación para un administrador activo. No se descargaron ni abrieron los PDF ni se versionaron sus nombres, contenido, rutas o los datos del titular.
+- Pruebas remotas de RLS con identidades existentes, `BEGIN READ ONLY`, `SET LOCAL ROLE` y `ROLLBACK`: solicitante ve su perfil, su solicitud y los dos documentos/objetos; otra cuenta activa ve su propio perfil pero cero documentos/objetos/solicitudes del solicitante; `anon` ve cero; administrador existente ve los dos documentos/objetos y la solicitud pendiente con dos documentos mediante `fn_listar_solicitudes_rol`.
+- El rol `authenticated` probado no tiene bypass de RLS. El solicitante continúa inactivo para operaciones de negocio y no es administrador; carece de privilegios directos para cambiar rol/estado/CUIT, insertar metadatos documentales o ejecutar la RPC de finalización reservada al servidor.
+- Esta prueba usa las políticas reales sobre filas y objetos existentes en la base alojada. No emite JWT ni cambia cuentas/roles; no equivale a iniciar dos sesiones HTTP, descargar un PDF por Storage o comprobar la navegación del frontend institucional.
+- Edge Function remota activa, versión **2**, `verify_jwt=false` según el registro público acordado. El handler recuperado coincide con la fuente ya auditada: 10760 caracteres normalizados a LF y FNV-1a `334853183`. No se volvió a desplegar.
+- El asesor de seguridad completó su revisión y reportó avisos por funciones `SECURITY DEFINER` invocables y protección de contraseñas filtradas deshabilitada. La exposición de alias/email es una decisión de producto ya documentada; las RPC de listar/resolver solicitudes inspeccionadas verifican administrador activo antes de operar. Los avisos no se consideran resueltos por esta auditoría: corresponde revisar los grants mínimos con los responsables de CU16/Bibliotecas y la disponibilidad de la protección de contraseñas. Referencias: [funciones públicas](https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable), [funciones autenticadas](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable) y [contraseñas filtradas](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection).
+- La auditoría directa no modificó datos, configuración, esquema ni permisos. La solicitud se conserva pendiente. Quedan Editorial, sesiones/descarga por API, recuperación con rechazo de clave anterior y otras sesiones, resolución administrativa coordinada y regresión compartida. SMTP/remitente/idioma siguen pendientes por decisión del usuario.
+
+### Comprobación de interfaz y rechazo administrativo — 5 de diciembre de 2026
+
+- El usuario aportó una captura de `/estado-solicitud` que muestra «Pendiente de revisión», explicación de revisión por FLC y controles de salida; es evidencia aportada por el usuario, no una nueva sesión operada por el agente.
+- Se ejecutaron intentos controlados contra `fn_listar_solicitudes_rol` y `fn_resolver_solicitud_rol` con la identidad de la Biblioteca. Ambas devolvieron el rechazo de permisos esperado (`42501`). Se usó una transacción READ ONLY terminada en ROLLBACK: la cuenta y solicitud siguen pendientes y se conservan los dos documentos. No se realizó una aprobación real.
+
+### Revisión autónoma de cierre y contrato con CU16 — 6 de diciembre de 2026
+
+- Se inspeccionaron los triggers de resolución antes de las pruebas. Los cambios observados se limitan a estado de solicitud/cuenta y notificaciones de la base; no hay envío externo en esos triggers.
+- Prueba de aprobación desde una identidad administrativa existente: la RPC marcó la solicitud aprobada, activó la cuenta, registró fecha/operador, generó una notificación y rechazó resolverla otra vez. Prueba de rechazo: solicitud rechazada, cuenta pendiente, fecha/operador/notificación correctos y segunda resolución bloqueada.
+- Ambas pruebas terminaron en ROLLBACK. Comprobación posterior independiente: cuenta y solicitud pendientes, fecha/operador nulos, dos documentos conservados y ninguna notificación de resolución persistida. Como es normal en PostgreSQL, los valores consumidos de secuencias no se revierten y pueden quedar huecos; no se borraron ni reemplazaron documentos.
+- La primera lectura de resultados con rol administrador no veía el perfil y la notificación del solicitante por RLS. La comprobación final se repitió con RESET ROLE después de ejecutar la operación administrativa: no se confundió la ausencia de lectura con una resolución fallida.
+- Se preparó `database/cu01_permisos_solicitudes.sql`: retira ejecución de PUBLIC/anon de las dos RPC administrativas de solicitudes y conserva authenticated/service_role con los controles internos de administrador. No reemplaza sus implementaciones. Valida la huella exacta de cada función y el permiso autenticado previo, aborta si cambiaron y omite funciones que aún no existen.
+- El ajuste se probó localmente y en la base remota dentro de una transacción revertida: anon quedó sin ejecución, authenticated la conservó y después se restauraron los permisos originales. **El ajuste todavía no está aplicado permanentemente**: se entrega para revisión compartida en el PR de CU01 antes de su ejecución versionada.
+- `fixtures/cu16-contrato-remoto.sql` reproduce solo las dos definiciones remotas para pruebas locales. No es una migración ni una implementación nueva de CU16. Cinco pruebas adicionales cubren ausencia del módulo, idempotencia/permisos, rechazo de deriva, autorización interna e identidad/aprobación de Editorial.
+- Resultado: **68 pruebas locales aprobadas**, lint y build correctos; permanecen únicamente los avisos preexistentes de Contenido/bundle. No se considera probada por esto la entrega SMTP de Editorial ni la renovación de sesiones reales después de recuperar contraseña.
+- Se revisaron las RPC compartidas de préstamos/devoluciones: sus definiciones comprueban cuenta activa y propiedad de biblioteca. No se cambiaron esas implementaciones ni las políticas de Contenido/Bibliotecas. Los avisos restantes del asesor se conservan como revisión por módulo; no se revocan permisos necesarios de helpers de RLS a ciegas.
+- La revisión de textos legales confirma que se presentan como provisorios y no se sustituyeron por términos inventados. El equipo debe definir responsable de datos, contacto, conservación de PDF/cuentas y aprobar la versión final antes de la apertura pública.
+- La escritura mediante el conector GitHub devolvió 403; la evidencia y los archivos se publican por Git con la autenticación ya autorizada de francoipinciroli. No se utiliza el navegador ni se copian claves de Supabase.
+
+### Herramienta local para completar las pruebas con sesiones — 7 de diciembre de 2026
+
+Se agregó `comprobaciones/index.html` dentro de Usuarios, sin rutas de App ni dependencias nuevas. Permite al titular iniciar una sesión de prueba independiente, descargar sus dos PDF por HTTP, comprobar renovación después de la recuperación y probar clave anterior/nueva. Con un segundo probador autorizado permite comprobar el rechazo documental entre cuentas. Ver `comprobaciones/README.md` para el procedimiento y sus límites.
+
+La página no se incorpora a la compilación normal y solo habilita controles en desarrollo local. No modifica la sesión persistente de la app; los resultados no exportan credenciales ni datos identificatorios. No se automatizó el navegador ni se ingresó la contraseña del usuario. Seis pruebas adicionales cubren resultados privados, tamaños, revocación frente a errores de red, clave anterior y aislamiento; **total actual: 74 pruebas**. La existencia de la herramienta no cierra las pruebas remotas hasta recibir resultados reales.
+
+Estado de revisión consultado el 7 de diciembre: PR #7 abierto en borrador y sin revisiones registradas. El instructivo original indica abrir un PR, avisar al grupo para revisarlo y aprobar el merge; no se ha comprobado una regla de GitHub que exija aprobación formal. Esto distingue la coordinación del equipo de una protección técnica del repositorio.
+
 ## Contratos de integración
 
 - `App.jsx` conecta la sesión y las rutas; se conserva el catálogo y la ficha del `main` actualizado. No se incluyen vistas, scripts ni datos ficticios de CU02.
@@ -136,20 +190,30 @@ Estas extensiones deben reflejarse en el DER de la entrega y ser revisadas junto
 
 El SQL Editor es el mecanismo autorizado por el instructivo original. Los archivos versionados son la fuente del despliegue y se registra su SHA. Si el equipo adopta el historial de Supabase CLI, primero debe obtener una línea base del esquema remoto: no ejecutar `db push` a ciegas ni inventar una migración inicial que recree las tablas compartidas.
 
-## Matriz de aceptación remota (pendiente)
+## Matriz de aceptación remota
 
-| Recorrido | Resultado exigido |
-| --- | --- |
-| Lector nuevo | Perfil pendiente y alias único; sin acceso de negocio antes de verificar correo. |
-| Verificación | Enlace recibido y válido; activa al lector y lo lleva al catálogo. |
-| Login/logout | Persiste al recargar; salir retira sesión y bloquea rutas protegidas. |
-| Errores de ingreso | Correo inexistente, clave incorrecta, cuenta sin verificar y errores de red en español. |
-| Recuperación | Correo recibido; enlace permite nueva clave válida; clave anterior falla y exige volver a ingresar. Enlace inválido/vencido muestra salida recuperable. |
-| Biblioteca y Editorial | Identidad institucional, dos PDF; no se activa por verificar el correo; solo puede ver solicitud. |
-| Validación documental | Rechaza falta de archivos, MIME/contenido falsos, vacíos y archivos de más de 10 MB. |
-| Aislamiento | Otra cuenta no puede leer PDF ajenos, elevar rol/estado, cambiar CUIT ni asignarse puntos. |
-| Resolución CU16 | Administrador puede revisar documentos; aprobar exige correo y dos PDF y activa la institución. Rechazar no habilita acceso. |
-| Regresión compartida | Catálogo/ficha/reseñas operan para cuentas activas; pendiente no escribe mediante RPC directa. |
+Los estados se refieren al entorno alojado: una prueba local aprobada no cierra por sí sola un recorrido remoto.
+
+| Recorrido | Evidencia disponible | Pendiente para cerrar |
+| --- | --- | --- |
+| Lector nuevo | Alta real y perfil persistido comprobados; unicidad y bloqueo previo cubiertos en PostgreSQL local. | Observar bloqueo y alias duplicado antes de confirmar con una cuenta descartable. |
+| Verificación | Correo real confirmado para lector y Biblioteca; destino institucional pendiente confirmado por captura del usuario. Enlace inválido recuperable revisado. | Publicar/probar las plantillas en español al resolver SMTP (pospuesto). |
+| Login/logout | Ingreso al catálogo, persistencia al recargar y salida comprobados. | Rechazo de clave anterior después de recuperar y comprobación de rutas protegidas tras salir. |
+| Errores de ingreso | Correo inexistente en español probado en interfaz; traducciones de clave/verificación/red probadas localmente. | Recorridos remotos restantes con cuenta descartable y error de red controlado. |
+| Recuperación | Usuario confirmó recepción del correo y cambio de contraseña; enlace inválido revisado. | Verificar ingreso con clave nueva, rechazo de anterior y revocación de refresh tokens en otra sesión. No registrar las claves. |
+| Biblioteca y Editorial | **Biblioteca remota:** perfil institucional, correo confirmado, solicitud pendiente, dos PDF/objetos privados y notificación administrativa comprobados. Editorial cubierta localmente. | Alta remota de Editorial y navegación institucional restringida desde una sesión de aplicación. |
+| Validación documental | **Aprobada:** siete rechazos HTTP reales, incluidos MIME/firma, vacío y más de 10 MB. | La carga válida y la lectura de esos archivos pertenecen a los recorridos institucional y de aislamiento. |
+| Aislamiento | **RLS remota con documentos existentes:** solicitante y administrador ven dos; otra cuenta y anon ven cero. Solicitante no puede cambiar rol/estado/CUIT directamente. | Sesiones HTTP reales y descarga propia/rechazo ajeno mediante Storage; no confundir la prueba SQL con ese recorrido. |
+| Resolución CU16 | **Backend remoto aprobado:** listado, aprobación, rechazo, notificación y bloqueo de segunda resolución comprobados con ROLLBACK. | Pantalla administrativa pertenece a CU16; coordinar sus contratos y revisar el ajuste de grants antes de aplicarlo. La solicitud sigue pendiente. |
+| Regresión compartida | Catálogo real visible; RPC de catálogo activa/pendiente y restricciones de reseñas probadas localmente. | Validación remota compartida de ficha/reseñas y cuenta pendiente con los responsables de esos módulos. |
+
+### Orden para completar las pruebas que requieren intervención
+
+1. Usar una dirección del equipo autorizada y todavía no registrada, mientras siga vigente el correo integrado. No usar variantes de direcciones ni cambiar la cuenta personal existente. Completar primero Biblioteca y después Editorial cuando haya otro destinatario disponible o SMTP.
+2. Registrar identidad exclusivamente institucional y dos PDF ficticios identificados como documentos de prueba; el titular ingresa su contraseña sin compartirla. Abrir el correo, verificar y comprobar que solo se ofrece el estado de la solicitud. Recargar y confirmar el mismo resultado.
+3. Con el solicitante y una segunda cuenta, probar lectura propia y rechazo de documentos ajenos por la API autenticada. No basta consultar una tabla sin documentos ni probar únicamente URLs difíciles de adivinar. Coordinar la revisión/aprobación con el responsable de CU16; no otorgar rol administrador a una cuenta para facilitar la prueba.
+4. Para recuperación, el titular inicia una segunda sesión, solicita y usa un enlace nuevo, comprueba que la clave anterior falla y que la nueva funciona. Revisar la renovación de la otra sesión; un access token ya emitido puede durar hasta su expiración. No guardar contraseñas, JWT, enlaces con credenciales ni PDF reales como evidencia.
+5. Registrar resultado, fecha, SHA y cuentas descartables identificadas de forma interna. Antes de limpiar, delimitar exactamente las cuentas/archivos creados y coordinar la eliminación; no borrar datos preexistentes. Para publicación general siguen faltando SMTP/remitente, textos legales finales y el dominio HTTPS real con sus URLs/CORS.
 
 ## Recuperación ante fallos
 
@@ -161,6 +225,9 @@ Mantener o volver a detener registros y restaurar la versión previa de la Edge 
 - Pruebas locales de CU01: `npm test` (46), `npm run lint`, `npm run build`.
 - Prueba SQL: esquema base y catálogo de `main`, alta/transversales/cierre/verificación de CU01 en PGlite. Sin usuarios ni documentos reales.
 - Edge Function: handler probado con fallos de carga/RPC/limpieza y respuesta perdida tras COMMIT; `deno check` correcto.
-- Verificación de correo: siete pruebas adicionales de callback, tipo fijo, error `otp_expired`, reenvío y respuesta sin sesión; total actual **53**. Plantillas en español revisadas visualmente y pendientes de publicación con SMTP.
-- Política de contraseña revisada: cuatro pruebas adicionales de coherencia entre web/handler y errores nativos; total actual **57**. Preset nativo y handler desplegado comprobados por HTTP.
-- Pendientes de cierre: pruebas reales completas de instituciones/PDF, recuperación con rechazo de clave anterior y revisión de otras sesiones, regresión compartida y aprobación del equipo. SMTP/remitente/idioma siguen pospuestos por el usuario; el envío actual no habilita destinatarios generales. La regla completa de contraseña y las URLs de retorno ya están configuradas. No hay un merge automático a `main`.
+- Verificación de correo: siete pruebas adicionales de callback, tipo fijo, error `otp_expired`, reenvío y respuesta sin sesión; total de esa revisión **53**. Plantillas en español revisadas visualmente y pendientes de publicación con SMTP.
+- Política de contraseña revisada: cuatro pruebas adicionales de coherencia entre web/handler y errores nativos; total de esa revisión **57**. Preset nativo y handler desplegado comprobados por HTTP.
+- Cierre documental: seis pruebas adicionales de compensación, duplicados, incertidumbre y recuperación; total de esa revisión **63**. Siete rechazos documentales HTTP aprobados sobre el handler alojado. Rama de revisión `feature/cu01-validacion-institucional` desde `main` `9ac2452`.
+- Contrato CU16: cinco pruebas adicionales y aprobación/rechazo remotos con ROLLBACK; total de esa revisión **68**. Ajuste mínimo de grants preparado y probado sin aplicarlo permanentemente.
+- Comprobaciones HTTP: seis pruebas adicionales de la herramienta local; total actual **74**. La herramienta no sustituye ejecutar los recorridos remotos pendientes.
+- Pendientes de cierre: alta remota de Editorial y navegación institucional; sesiones HTTP/descarga de PDF y pantalla administrativa (RLS y resolución remotas de Biblioteca ya comprobadas); recuperación con rechazo de clave anterior y revisión de otras sesiones, regresión compartida y aprobación del equipo. SMTP/remitente/idioma siguen pospuestos por el usuario; el envío actual no habilita destinatarios generales. La regla completa de contraseña y las URLs de retorno ya están configuradas. No hay un merge automático a `main`.

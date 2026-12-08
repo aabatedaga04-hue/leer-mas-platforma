@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Comprobaciones de CU01 · LEER+</title>
+  <style>
+    :root{font:16px/1.6 system-ui,sans-serif;color:#253342;background:#f7f2e9;color-scheme:light}body{margin:0}main{max-width:820px;margin:36px auto;padding:0 22px 60px}h1,h2{line-height:1.25}h1{font:2.2rem Georgia,serif;color:#951435}h2{font-size:1.15rem}section{background:#fffdf8;border:1px solid #ded5c7;border-radius:16px;padding:22px;margin:20px 0}a{color:#951435}label{display:block;font-weight:600;margin:14px 0 6px}input,select,button,textarea{font:inherit;box-sizing:border-box}input,select,textarea{width:100%;padding:10px;border:1px solid #a49b91;border-radius:8px;background:#fff}button{background:#951435;color:white;border:0;border-radius:8px;padding:11px 16px;margin:10px 8px 0 0;cursor:pointer}button:disabled{opacity:.5;cursor:wait}button.secondary{background:#e9dfd0;color:#253342}fieldset{border:0;padding:0;margin:0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}small{display:block;color:#59626b}li{margin:8px 0}#estado{font-weight:600;min-height:1.6em}textarea{font:13px/1.5 ui-monospace,monospace;min-height:200px}ol{padding-left:22px}@media(max-width:600px){.grid{grid-template-columns:1fr;gap:0}}:focus-visible{outline:3px solid #ae7654;outline-offset:3px}
+  </style>
+</head>
+<body>
+<main>
+  <small>LEER+ · Solo desarrollo local</small>
+  <h1>Últimas comprobaciones de CU01</h1>
+  <p>Esta página prepara una sesión independiente para probar los permisos y la recuperación. Ingresás vos la contraseña; los resultados para compartir no incluyen credenciales, correo, identificadores ni nombres o rutas de archivos.</p>
+  <p id="estado" role="status" aria-live="polite">Comprobando entorno local…</p>
+  <fieldset id="controles" disabled>
+    <section>
+      <h2>1. Iniciar una sesión de prueba</h2>
+      <form id="ingreso">
+        <div class="grid"><div><label for="email">Correo de la cuenta</label><input id="email" name="email" type="email" autocomplete="email" required /></div><div><label for="password">Contraseña</label><input id="password" name="password" type="password" autocomplete="off" required /></div></div>
+        <label for="modo">Qué vas a comprobar</label>
+        <select id="modo" name="modo"><option value="actual">Comenzar con la contraseña actual</option><option value="anterior">Contraseña anterior, después de recuperarla</option><option value="nueva">Contraseña nueva, después de recuperarla</option><option value="otra">Otra cuenta autorizada, para comprobar aislamiento</option></select>
+        <button type="submit">Iniciar comprobación</button>
+      </form>
+      <small>La sesión principal de LEER+ se mantiene separada. Esta página no acepta registros ni envía correos.</small>
+    </section>
+    <section>
+      <h2>2. Documentos privados</h2>
+      <p>Con tu Biblioteca, comprobá primero sus dos PDF. Después, si otro integrante dispone de una cuenta de aplicación sin rol administrador, puede ingresar aquí para probar que no accede a ellos.</p>
+      <button id="propios" type="button">Comprobar mis dos PDF</button>
+      <button id="ajenos" class="secondary" type="button">Comprobar rechazo de PDF ajenos</button>
+      <small>Las descargas se verifican en memoria. No se abren los documentos ni se guardan en disco.</small>
+    </section>
+    <section>
+      <h2>3. Recuperación y otras sesiones</h2>
+      <ol><li>Dejá esta página abierta después de ingresar con la contraseña actual.</li><li>Abrí <a href="/recuperar-contrasena" target="_blank" rel="noopener noreferrer">recuperar contraseña</a> en otra pestaña, usá el correo y guardá una nueva clave en la web.</li><li>Volvé aquí y pulsá «Comprobar sesión anterior». No cierres antes la sesión de esta página.</li><li>En el formulario de arriba, probá la contraseña anterior y luego la nueva, eligiendo la opción correspondiente.</li></ol>
+      <button id="sesion" type="button">Comprobar sesión anterior</button>
+      <small>Se comprueba la renovación contra Auth. Un token de acceso emitido antes del cambio puede seguir vigente hasta su expiración.</small>
+    </section>
+    <section>
+      <h2>Resultados para compartir</h2>
+      <label for="resumen">Resumen sin credenciales</label><textarea id="resumen" readonly spellcheck="false"></textarea>
+      <button id="copiar" class="secondary" type="button">Copiar resultados</button>
+      <button id="cerrar" class="secondary" type="button">Terminar y cerrar esta sesión</button>
+    </section>
+  </fieldset>
+  <a href="/estado-solicitud">Volver a LEER+</a>
+</main>
+<script type="module" src="./pagina.js"></script>
+</body>
+</html>

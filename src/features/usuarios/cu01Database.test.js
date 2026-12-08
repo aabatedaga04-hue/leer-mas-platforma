@@ -61,6 +61,67 @@ beforeEach(async () => { await db.exec('BEGIN') })
 afterEach(async () => { await db.exec('ROLLBACK; RESET ROLE') })
 after(async () => { await db.close() })
 
+// Ejecuta las RPC existentes de CU16 como contrato, sin agregarlas al despliegue CU01.
+const permisosSolicitudes = async () => {
+  const sql = await readFile(new URL('../../../database/cu01_permisos_solicitudes.sql', import.meta.url), 'utf8')
+  await db.exec(sql.replace(/^\s*(BEGIN|COMMIT);\s*$/gm, ''))
+}
+const contratoCu16 = async () => {
+  await db.exec(await readFile(new URL('./fixtures/cu16-contrato-remoto.sql', import.meta.url), 'utf8'))
+}
+
+test('ajuste de permisos es opcional si CU16 no esta instalado', async () => {
+  await permisosSolicitudes()
+  assert.equal((await primera("SELECT to_regprocedure('public.fn_resolver_solicitud_rol(integer,boolean)') AS funcion")).funcion, null)
+})
+
+test('las RPC administrativas conservan acceso autenticado y rechazan anon por privilegios', async () => {
+  await contratoCu16()
+  await permisosSolicitudes()
+  await permisosSolicitudes()
+  for (const firma of ['fn_listar_solicitudes_rol(estado_solicitud_enum)', 'fn_resolver_solicitud_rol(integer,boolean)']) {
+    assert.deepEqual(await primera('SELECT has_function_privilege(\'anon\',$1,\'EXECUTE\') AS anon, has_function_privilege(\'authenticated\',$1,\'EXECUTE\') AS autenticado', [firma]), { anon: false, autenticado: true })
+  }
+  await identidad(null, 'anon')
+  await assert.rejects(db.exec('SELECT * FROM fn_listar_solicitudes_rol(NULL)'), { code: '42501' })
+})
+
+test('el ajuste se detiene si CU16 cambio su implementacion despues de la auditoria', async () => {
+  await contratoCu16()
+  await db.exec("CREATE OR REPLACE FUNCTION public.fn_resolver_solicitud_rol(p_id_solicitud integer,p_aprobar boolean) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END; $$")
+  await assert.rejects(permisosSolicitudes(), /cambio desde la auditoria/)
+})
+
+test('lector autenticado no puede listar ni resolver solicitudes aunque la RPC sea invocable', async () => {
+  await contratoCu16()
+  await permisosSolicitudes()
+  await alta(idLector)
+  await identidad(idLector)
+  await db.exec('SAVEPOINT antes_listado')
+  await assert.rejects(db.exec('SELECT * FROM fn_listar_solicitudes_rol(NULL)'), { code: '42501' })
+  await db.exec('ROLLBACK TO SAVEPOINT antes_listado; SAVEPOINT antes_resolver')
+  await assert.rejects(db.exec('SELECT fn_resolver_solicitud_rol(-1,true)'), { code: '42501' })
+  await db.exec('ROLLBACK TO SAVEPOINT antes_resolver')
+})
+
+test('contrato administrativo lista y resuelve una editorial sin perder identidad institucional', async () => {
+  await contratoCu16()
+  await permisosSolicitudes()
+  await alta(idAdmin, datos({ apodo: 'admin' }))
+  await db.query("UPDATE usuario SET tipo_usuario='administrador',estado='activo' WHERE id_usuario=$1", [idAdmin])
+  await alta(idOtra, datos({ tipo_usuario: 'editorial', cuit: '20123456789', razon_social: 'Sur SA', nombre_fantasia: 'Ediciones Sur' }))
+  await db.query('UPDATE auth.users SET email_confirmed_at=now() WHERE id=$1', [idOtra])
+  const solicitud = await primera("INSERT INTO solicitud_rol(id_usuario,tipo_rol) VALUES ($1,'editorial') RETURNING id_solicitud", [idOtra])
+  for (const n of [1, 2]) await db.query("INSERT INTO documento_solicitud_rol(id_solicitud,id_usuario,ruta_storage,nombre_original,tamano_bytes) VALUES ($1,$2,$3,'prueba.pdf',20)", [solicitud.id_solicitud, idOtra, `${idOtra}/${n}.pdf`])
+  await identidad(idAdmin)
+  const pendiente = await primera("SELECT nombre,razon_social,jsonb_array_length(documentos) AS documentos FROM fn_listar_solicitudes_rol('pendiente')")
+  assert.deepEqual(pendiente, { nombre: 'Ediciones Sur', razon_social: 'Sur SA', documentos: 2 })
+  await db.query('SELECT fn_resolver_solicitud_rol($1,true)', [solicitud.id_solicitud])
+  await db.exec('RESET ROLE')
+  assert.equal((await primera('SELECT estado FROM usuario WHERE id_usuario=$1', [idOtra])).estado, 'activo')
+  assert.equal((await primera('SELECT count(*)::int AS total FROM notificacion WHERE id_usuario_destino=$1', [idOtra])).total, 1)
+})
+
 test('actualizacion de version previa valida su huella y conserva cuentas existentes', async () => {
   await alta(idLector)
   await db.exec(await readFile(new URL('./fixtures/cu01-perfil-previo.sql', import.meta.url), 'utf8'))

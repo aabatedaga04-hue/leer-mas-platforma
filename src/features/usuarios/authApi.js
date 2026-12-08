@@ -295,39 +295,3 @@ export function validarDocumentos(documentos) {
   }
   return null
 }
-
-export async function enviarDocumentacionInstitucional(documentos, idUsuario) {
-  const archivos = [...documentos]
-  const validacion = validarDocumentos(archivos)
-  if (validacion) throw new AuthError(validacion)
-
-  const cargados = []
-  try {
-    for (const archivo of archivos) {
-      const idArchivo = crypto.randomUUID()
-      const ruta = `${idUsuario}/${idArchivo}.pdf`
-      const { error } = await supabase.storage
-        .from('documentacion-institucional')
-        .upload(ruta, archivo, { contentType: 'application/pdf', upsert: false })
-      if (error) throw error
-      cargados.push({
-        ruta,
-        nombre_original: archivo.name,
-        mime_type: 'application/pdf',
-        tamano_bytes: archivo.size,
-      })
-    }
-
-    const { error } = await supabase.rpc('fn_completar_solicitud_institucional', {
-      p_documentos: cargados,
-    })
-    if (error) throw error
-  } catch (error) {
-    if (cargados.length) {
-      await supabase.storage
-        .from('documentacion-institucional')
-        .remove(cargados.map(({ ruta }) => ruta))
-    }
-    throw traducirError(error, 'No fue posible enviar la documentación.')
-  }
-}

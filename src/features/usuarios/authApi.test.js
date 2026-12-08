@@ -99,6 +99,13 @@ test('actualizacion fallida no cierra la sesion ni informa exito', async () => {
   assert.equal(cliente.auth.signOut.mock.callCount(), 0)
 })
 
+test('si cambia la contraseña pero falla el cierre global, informa ambas cosas sin prometer éxito completo', async () => {
+  cliente.auth.signOut = mock.fn(async () => ({ error: { message: 'Network error' } }))
+  await assert.rejects(api.actualizarContrasena('Lecturas1!'), /fue actualizada, pero no pudimos cerrar las sesiones/)
+  assert.equal(cliente.auth.updateUser.mock.callCount(), 1)
+  assert.deepEqual(cliente.auth.signOut.mock.calls[0].arguments, [{ scope: 'global' }])
+})
+
 test('solo admite exactamente dos PDF no vacios de hasta 10 MB', () => {
   const pdf = { type: 'application/pdf', size: 1024 }
   assert.equal(api.validarDocumentos([pdf, pdf]), null)
