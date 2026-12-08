@@ -393,7 +393,7 @@ export default function GestionPrestamos() {
   return (
     <div className="space-y-6">
       <Encabezado
-        etiqueta="Bibliotecas · CU09"
+        etiqueta="Bibliotecas"
         titulo="Préstamos y devoluciones"
         descripcion="Prestá ejemplares a lectores de la plataforma y registrá las devoluciones con el código del ejemplar."
       />

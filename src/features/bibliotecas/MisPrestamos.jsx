@@ -154,7 +154,7 @@ export default function MisPrestamos() {
   return (
     <div className="space-y-6">
       <Encabezado
-        etiqueta="Mis préstamos · CU10"
+        etiqueta="Lector"
         titulo="Mis préstamos"
         descripcion="Los libros que retiraste de bibliotecas de la plataforma y cuándo tenés que devolverlos."
       />

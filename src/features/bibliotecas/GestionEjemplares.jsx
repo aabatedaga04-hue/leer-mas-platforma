@@ -385,7 +385,7 @@ export default function GestionEjemplares() {
   return (
     <div className="space-y-6">
       <Encabezado
-        etiqueta="Bibliotecas · CU08"
+        etiqueta="Bibliotecas"
         titulo="Gestionar ejemplares"
         descripcion="Registrá las copias físicas de tu biblioteca, mantené al día su ubicación y estado, o dalas de baja."
       />

@@ -195,7 +195,7 @@ export default function SolicitudesRol() {
   return (
     <div className="space-y-6">
       <Encabezado
-        etiqueta="Administración · CU16"
+        etiqueta="Administración"
         titulo="Solicitudes de rol"
         descripcion="Verificá a las bibliotecas y editoriales que pidieron registrarse en la plataforma."
       />

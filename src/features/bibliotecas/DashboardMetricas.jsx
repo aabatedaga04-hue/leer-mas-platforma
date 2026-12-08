@@ -260,7 +260,7 @@ export default function DashboardMetricas() {
   return (
     <div className="space-y-6">
       <Encabezado
-        etiqueta={`${esEditorial ? 'Editorial' : 'Bibliotecas'} · CU11`}
+        etiqueta={`${esEditorial ? 'Editorial' : 'Bibliotecas'}`}
         titulo="Métricas"
         descripcion={
           esEditorial
