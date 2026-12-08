@@ -97,6 +97,10 @@ export function AuthProvider({ children }) {
       setAvisoSeguridad(null)
       const datos = await iniciarSesionApi(credenciales)
       const perfilActual = await cargarCuenta(datos.session)
+      if (['baja','suspendido'].includes(perfilActual?.estado)) {
+        try { await cerrarSesionApi() } finally { await cargarCuenta(null) }
+        throw new Error(perfilActual.estado==='baja'?'Esta cuenta está desactivada. Contactá a la FLC si necesitás revisar su estado.':'Esta cuenta está suspendida. Contactá a la FLC para consultar su estado.')
+      }
       return perfilActual
     },
     [cargarCuenta],
@@ -104,7 +108,7 @@ export function AuthProvider({ children }) {
 
   const cerrarSesion = useCallback(async (opciones = {}) => {
     await cerrarSesionApi()
-    setAvisoSeguridad(opciones.contrasenaActualizada ? 'contrasena_actualizada' : null)
+    setAvisoSeguridad(opciones.contrasenaActualizada ? 'contrasena_actualizada' : opciones.cuentaDesactivada ? 'cuenta_desactivada' : null)
     await cargarCuenta(null)
   }, [cargarCuenta])
 

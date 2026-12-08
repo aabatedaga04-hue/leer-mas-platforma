@@ -8,6 +8,8 @@ import { validarCampoPerfil } from './perfilValidation'
 import PerfilPublico from './PerfilPublico'
 import PerfilPublicoConectado from './PerfilPublicoConectado'
 import SeguridadCuenta from './SeguridadCuenta'
+import GestionCuenta from './GestionCuenta'
+import RecomendacionesEditorial from './RecomendacionesEditorial'
 import SearchableSelect from './SearchableSelect'
 import { cargarLocalidades, cargarPaises, cargarProvincias } from './ubicacionesApi'
 import { useAuth } from './useAuth'
@@ -83,6 +85,8 @@ export default function MiPerfil({ perfilDemostracion = null, onGuardarVistaPrev
   const [aviso, setAviso] = useState(null)
   const [editandoPublico, setEditandoPublico] = useState(false)
   const [editandoSeguridad, setEditandoSeguridad] = useState(false)
+  const [editandoGestion, setEditandoGestion] = useState(false)
+  const [editandoRecomendaciones, setEditandoRecomendaciones] = useState(false)
   const solicitudLugar = useRef(0)
   const dialogoDescartar = useRef(null)
   const focoAnterior = useRef(null)
@@ -296,7 +300,7 @@ export default function MiPerfil({ perfilDemostracion = null, onGuardarVistaPrev
   const campo = (clave, etiqueta, valor, editor, opciones = {}) => (
     <CampoPerfil key={clave} etiqueta={etiqueta} valor={valor} activo={campoActivo === clave}
       onEditar={() => solicitarEdicion(clave)} onGuardar={guardar} onCancelar={cancelar}
-      guardando={guardando || cargandoLugar || editandoPublico || editandoSeguridad} editor={editor} {...opciones} />
+      guardando={guardando || cargandoLugar || editandoPublico || editandoSeguridad || editandoGestion || editandoRecomendaciones} editor={editor} {...opciones} />
   )
   const entrada = (clave, etiqueta, opciones = {}) => (
     <input id={`perfil-${clave}`} aria-label={etiqueta} className={INPUT} value={datos[clave]}
@@ -362,10 +366,12 @@ export default function MiPerfil({ perfilDemostracion = null, onGuardarVistaPrev
       )}
 
       {onGuardarPerfilPublico
-        ? <PerfilPublico perfil={perfil} onGuardar={onGuardarPerfilPublico} esVistaPrevia bloqueado={Boolean(campoActivo) || editandoSeguridad} onEditando={setEditandoPublico} />
-        : <PerfilPublicoConectado perfil={perfil} bloqueado={Boolean(campoActivo) || guardando || editandoSeguridad} onEditando={setEditandoPublico} />}
+        ? <PerfilPublico perfil={perfil} onGuardar={onGuardarPerfilPublico} esVistaPrevia bloqueado={Boolean(campoActivo) || editandoSeguridad || editandoGestion || editandoRecomendaciones} onEditando={setEditandoPublico} />
+        : <PerfilPublicoConectado perfil={perfil} bloqueado={Boolean(campoActivo) || guardando || editandoSeguridad || editandoGestion || editandoRecomendaciones} onEditando={setEditandoPublico} />}
 
-      <SeguridadCuenta perfil={perfil} bloqueado={Boolean(campoActivo) || guardando || editandoPublico} onEditando={setEditandoSeguridad} esVistaPrevia={Boolean(perfilDemostracion)} />
+      {esEditorial && <RecomendacionesEditorial bloqueado={Boolean(campoActivo) || guardando || editandoPublico || editandoSeguridad || editandoGestion} onEditando={setEditandoRecomendaciones} esVistaPrevia={Boolean(perfilDemostracion)} />}
+      <SeguridadCuenta perfil={perfil} bloqueado={Boolean(campoActivo) || guardando || editandoPublico || editandoGestion || editandoRecomendaciones} onEditando={setEditandoSeguridad} esVistaPrevia={Boolean(perfilDemostracion)} />
+      <GestionCuenta perfil={perfil} bloqueado={Boolean(campoActivo) || guardando || editandoPublico || editandoSeguridad || editandoRecomendaciones} onEditando={setEditandoGestion} esVistaPrevia={Boolean(perfilDemostracion)} />
 
       {campoPendiente !== null && (
         <div ref={dialogoDescartar} role="dialog" aria-modal="true" aria-labelledby="descartar-titulo" aria-describedby="descartar-descripcion" className="fixed inset-0 z-50 grid place-items-center bg-slate-950/80 p-4">

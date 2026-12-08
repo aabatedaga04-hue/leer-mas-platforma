@@ -39,4 +39,4 @@ La consulta autenticada `capacidades` informa qué operaciones están habilitada
 
 ## Siguientes funciones de CU02
 
-Solicitudes de modificación institucional y de desactivación para revisión administrativa; desactivación personal con validación de obligaciones y conservación del historial; recomendaciones editoriales; datos profesionales/premios/distinciones de la cuenta personal. La resolución y las pantallas de CU16 se coordinan con su responsable y no se reemplazan desde este módulo. El PR de CU02 continúa separado de `main` y de los últimos ajustes de CU01.
+Estas funciones están desarrolladas en `CU02-etapa-4.md`: solicitudes institucionales, desactivación personal, recomendaciones editoriales y datos profesionales. Ese documento describe la versión 2 del endpoint, que utiliza una clave de servidor exclusivamente para las RPC de gestión después de verificar sesión y contraseña; las operaciones de credenciales conservan el cliente público descrito aquí. La resolución administrativa corresponde a CU16. El PR de CU02 continúa separado de `main`.

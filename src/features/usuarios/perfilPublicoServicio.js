@@ -30,6 +30,7 @@ export function crearServicioPerfilPublico(cliente, prepararImagen) {
     if (errores.length) throw new ErrorPerfil(errores[0])
     const valores = {
       biografia: datos.biografia?.trim(), generos: datos.generos, intereses: datos.intereses,
+      resumenProfesional: datos.resumenProfesional?.trim(), distinciones: datos.distinciones?.trim(),
       horariosAtencion: datos.horariosAtencion?.trim(),
       enlacesExternos: campo === 'enlacesExternos' ? datos.enlacesExternos.map((enlace) => ({ etiqueta: enlace.etiqueta.trim(), url: new URL(enlace.url.trim()).href })) : undefined,
       perfilVisible: datos.perfilVisible, ubicacionVisible: datos.ubicacionVisible,

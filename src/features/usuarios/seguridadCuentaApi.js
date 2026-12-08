@@ -19,7 +19,13 @@ export async function cambiarCredenciales(datos) {
     if (datos.nuevaContrasena !== datos.confirmacion) throw new AuthError('Las contraseñas no coinciden.')
   } else if (datos.accion === 'cambiar_correo') {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(datos.nuevoCorreo.trim()) || datos.nuevoCorreo.trim().length > 254) throw new AuthError('Ingresá un correo electrónico válido.')
+  } else if (datos.accion === 'solicitar_modificacion') {
+    const nuevos = datos.datosInstitucionales
+    if (!nuevos || !nuevos.nombre_verificado?.trim() || nuevos.nombre_verificado.trim().length > 150 || !/^[0-9]{11}$/.test((nuevos.cuit || '').replace(/[^0-9]/g,''))) throw new AuthError('Completá el nombre verificado y un CUIT de once dígitos.')
+  } else if (datos.accion === 'desactivar_cuenta') {
+    if (datos.confirmacion !== 'DESACTIVAR') throw new AuthError('Confirmá la desactivación para continuar.')
   } else throw new AuthError('La operación solicitada no está permitida.')
+  if (typeof datos.motivo === 'string' && datos.motivo.length > 1000) throw new AuthError('El motivo no puede superar los 1000 caracteres.')
   let resultado
   try { resultado = await supabase.functions.invoke('seguridad-cuenta', { body: datos }) } catch {
     throw new AuthError('No pudimos conectarnos. Comprobá tu acceso antes de repetir la operación.')
@@ -32,6 +38,7 @@ export async function cambiarCredenciales(datos) {
   }
   if (datos.accion === 'cambiar_contrasena' && resultado.data?.cambio_guardado !== true) throw new AuthError('No pudimos comprobar el cambio de contraseña. Revisá tu acceso antes de repetirlo.')
   if (datos.accion === 'cambiar_correo' && resultado.data?.solicitud_enviada !== true) throw new AuthError('No pudimos comprobar la solicitud. Revisá tu correo antes de repetirla.')
+  if (['solicitar_modificacion','desactivar_cuenta'].includes(datos.accion) && resultado.data?.solicitud_registrada !== true && resultado.data?.cuenta_desactivada !== true) throw new AuthError('No pudimos comprobar la operación. Consultá el estado de tu cuenta antes de repetirla.')
   return resultado.data
 }
 

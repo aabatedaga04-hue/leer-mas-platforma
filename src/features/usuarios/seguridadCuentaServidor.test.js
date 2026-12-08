@@ -10,7 +10,7 @@ function escenario(opciones = {}) {
   const user = { id, email:'titular@ejemplo.com', email_confirmed_at:'2026-12-01' }
   const sesion = {
     auth:{ getUser:async (jwt) => { llamadas.push({verificarJwt:jwt}); return opciones.jwtInvalido ? {error:{code:'bad_jwt'}} : {data:{user}} } },
-    from:() => ({ select:() => ({ eq:() => ({ maybeSingle:async () => ({data:{estado:opciones.estado || 'activo',tipo_usuario:'lector_escritor'}}) }) }) }),
+    from:() => ({ select:() => ({ eq:() => ({ maybeSingle:async () => ({data:{estado:opciones.estado || 'activo',tipo_usuario:opciones.tipo || 'lector_escritor'}}) }) }) }),
   }
   const verificador = { auth:{
     signInWithPassword:async (datos) => {
@@ -23,9 +23,10 @@ function escenario(opciones = {}) {
   const createClient = (_url,_key,config) => {
     assert.equal(config.auth.persistSession,false)
     assert.equal(config.auth.autoRefreshToken,false)
+    if (_key==='secreta-ficticia') return {rpc:async(nombre,parametros)=>{llamadas.push({rpc:nombre,parametros});return opciones.errorGestion?{error:opciones.errorGestion}:{data:nombre==='fn_cu02_desactivar_personal'?{cuenta_desactivada:true}:12}}}
     return config.global ? sesion : verificador
   }
-  const handler = crearManejadorSeguridad({createClient,supabaseUrl:'https://ejemplo.supabase.co',clavePublica:'publica-ficticia',origenesPermitidos:['http://127.0.0.1:5173'],cambioCorreoHabilitado:opciones.correoHabilitado ?? true})
+  const handler = crearManejadorSeguridad({createClient,supabaseUrl:'https://ejemplo.supabase.co',clavePublica:'publica-ficticia',claveSecreta:opciones.gestion?'secreta-ficticia':undefined,origenesPermitidos:['http://127.0.0.1:5173'],cambioCorreoHabilitado:opciones.correoHabilitado ?? true})
   const ejecutar = async (datos=valido, extra={}) => {
     const method = extra.method || 'POST'
     const request = new Request('https://ejemplo.supabase.co/functions/v1/seguridad-cuenta',{
@@ -101,8 +102,43 @@ test('CU02 seguridad valida CORS, metodo y Bearer antes de verificar credenciale
 
 test('CU02 capacidades no crea sesiones y el cambio de correo se bloquea hasta configurarlo', async () => {
   const caso = escenario({correoHabilitado:false})
-  assert.deepEqual((await caso.ejecutar({accion:'capacidades'})).body,{cambio_contrasena:true,cambio_correo:false})
+  assert.deepEqual((await caso.ejecutar({accion:'capacidades'})).body,{cambio_contrasena:true,cambio_correo:false,gestion_cuenta:false})
   const bloqueado = await caso.ejecutar({accion:'cambiar_correo',contrasenaActual:'Anterior1!',nuevoCorreo:'nuevo@ejemplo.com'})
   assert.equal(bloqueado.status,503)
   assert.equal(caso.llamadas.some((v) => v.verificarClave || v.actualizar),false)
+})
+
+test('CU02 servidor toma la identidad verificada para solicitudes y no aplica los datos nuevos',async()=>{
+  const caso=escenario({gestion:true,tipo:'biblioteca'})
+  const respuesta=await caso.ejecutar({accion:'solicitar_modificacion',contrasenaActual:'Anterior1!',id_usuario:'otra',datosInstitucionales:{nombre_verificado:'Nueva biblioteca',cuit:'20123456789'}})
+  assert.deepEqual(respuesta.body,{solicitud_registrada:true,id_solicitud:12,pendiente:true})
+  assert.equal(caso.llamadas.find(v=>v.rpc).parametros.p_usuario,id)
+  assert.equal(caso.llamadas.find(v=>v.rpc).rpc,'fn_cu02_solicitar_gestion')
+  assert.equal(caso.llamadas.some(v=>v.actualizar||v.salir==='global'),false)
+})
+test('CU02 baja personal exige clave y confirmacion; solo despues invoca servidor y cierra sesiones',async()=>{
+  for(const extra of [{confirmacion:''},{contrasenaActual:'Incorrecta',confirmacion:'DESACTIVAR',claveIncorrecta:true}]){
+    const caso=escenario({gestion:true,claveIncorrecta:extra.claveIncorrecta})
+    assert.notEqual((await caso.ejecutar({accion:'desactivar_cuenta',contrasenaActual:'Anterior1!',...extra})).status,200)
+    assert.equal(caso.llamadas.some(v=>v.rpc),false)
+  }
+  const caso=escenario({gestion:true})
+  assert.deepEqual((await caso.ejecutar({accion:'desactivar_cuenta',contrasenaActual:'Anterior1!',confirmacion:'DESACTIVAR'})).body,{cuenta_desactivada:true,sesiones_cerradas:true})
+  assert.equal(caso.llamadas.find(v=>v.rpc).rpc,'fn_cu02_desactivar_personal')
+})
+test('CU02 biblioteca y editorial solicitan desactivacion sin ejecutar baja personal',async()=>{
+  for(const tipo of ['biblioteca','editorial']){
+    const caso=escenario({gestion:true,tipo})
+    const r=await caso.ejecutar({accion:'desactivar_cuenta',contrasenaActual:'Anterior1!',confirmacion:'DESACTIVAR'})
+    assert.equal(r.body.pendiente,true)
+    assert.equal(caso.llamadas.find(v=>v.rpc).parametros.p_tipo,'desactivacion_institucional')
+    assert.equal(caso.llamadas.some(v=>v.rpc==='fn_cu02_desactivar_personal'||v.salir==='global'),false)
+  }
+})
+test('CU02 obligaciones rechazadas no cierran la sesion real ni anuncian una baja exitosa',async()=>{
+  const caso=escenario({gestion:true,errorGestion:{code:'P0001',message:'Resolvé las obligaciones pendientes.'}})
+  const r=await caso.ejecutar({accion:'desactivar_cuenta',contrasenaActual:'Anterior1!',confirmacion:'DESACTIVAR'})
+  assert.equal(r.status,400)
+  assert.match(r.body.error,/obligaciones pendientes/)
+  assert.equal(caso.llamadas.some(v=>v.salir==='global'),false)
 })

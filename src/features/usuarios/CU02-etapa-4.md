@@ -1,0 +1,35 @@
+# CU02 — Gestión de cuenta y perfil profesional, etapa 4
+
+Implementación del 8 de diciembre de 2026. Completa el desarrollo de A4/A5 de `CU1-5.pdf`, las recomendaciones editoriales y los datos profesionales del perfil único Lector-Escritor. Mantiene la rama `feature/cu02-gestion-perfil` y el PR #8 separados de `main`; no sustituye las funciones ni las pantallas administrativas de CU16.
+
+## Comportamiento
+
+- El perfil personal permite editar por separado resumen profesional (hasta 1000 caracteres) y premios/distinciones (hasta 2000). Solo se publican cuando el perfil está visible. Se mantienen biografía, imagen, hasta 12 géneros y 12 intereses, enlaces y obras publicadas de las etapas anteriores.
+- La editorial puede buscar obras publicadas del catálogo de LEER+, agregarlas, subirlas, bajarlas y quitarlas de su lista. La búsqueda pagina de a 20 y admite títulos sin sus acentos. El guardado es atómico y valida rol, estado, IDs, duplicados y publicación. Una obra ocultada deja de aparecer en el perfil público; su referencia propia se muestra como no disponible y puede quitarse. No se modifica el catálogo de Contenido ni se consulta Google Books para este selector.
+- Biblioteca y Editorial solicitan cambios de nombre institucional/razón social y CUIT desde Gestión de cuenta. Se guarda una copia de los datos actuales y solicitados, se impiden solicitudes pendientes duplicadas y se notifica a los administradores activos. Los datos verificados se mantienen vigentes; el nombre de fantasía editorial continúa siendo editable directamente.
+- La baja personal exige contraseña actual y confirmación explícita. Revisa nuevamente préstamos sin cerrar y sanciones vigentes en servidor. Cambia `usuario.estado` a `baja`, oculta el perfil y revoca las sesiones mediante Auth. No elimina Auth, obras, reseñas ni historial. El ingreso de la aplicación rechaza cuentas dadas de baja. Un resultado parcial del cierre se trata como tal; la operación de baja admite reintento idempotente.
+- Las instituciones solicitan su desactivación con la misma verificación de identidad y obligaciones. Se conserva la cuenta activa mientras la FLC resuelve el pedido. El titular puede consultar el estado y comentario de sus últimos 20 pedidos. La base vuelve a comprobar duplicados aunque un pedido pendiente sea anterior a esa página.
+- La vista previa permite explorar los formularios con datos ficticios; no envía solicitudes ni bajas reales. El guardado de recomendaciones en esa vista solo modifica su demostración local.
+
+## Contrato de base y servidor
+
+`database/cu02_gestion_cuenta.sql` agrega `solicitud_gestion_cuenta`, con RLS de lectura del titular o administrador y sin escrituras directas del navegador. Las funciones que crean solicitudes o desactivan cuentas se conceden únicamente a `service_role`; el cliente no elige una identidad privilegiada. `fn_cu02_estado_gestion()` se limita al titular activo.
+
+La versión 2 de `seguridad-cuenta` conserva CORS, validación de Bearer con `getUser`, consulta del tipo/estado real y autenticación separada de la contraseña actual. Solo después crea un cliente de servidor para las dos RPC de gestión, usando exclusivamente el ID verificado. La clave administrativa proviene del entorno de Edge y nunca del frontend. Contraseña y correo mantienen el cliente público de la etapa 3. `verify_jwt=false` conserva la autenticación explícita del cuerpo, igual que en la versión 1. No se modifica `registro-institucional`.
+
+La nueva tabla usa el enum de estados existente. La resolución queda a cargo de CU16: debe consumir `solicitud_gestion_cuenta`, autorizar al administrador, validar nuevamente datos/CUIT u obligaciones al resolver, aplicar el cambio y registrar estado, fecha, administrador y comentario en una transacción. La cola creada por CU02 no se incorpora automáticamente a la antigua RPC de altas `fn_resolver_solicitud_rol`; no deben confundirse ambas tablas. Falta coordinar e implementar ese consumidor con el responsable de CU16 para probar el recorrido administrativo completo.
+
+La comprobación de obligaciones no depende de `ejemplar.id_libro` ni de `id_edicion`: utiliza `prestamo`, `ejemplar.id_biblioteca` y, cuando existe, la tabla `sancion` de Bibliotecas. No recrea esa tabla ni su esquema. Considera abierto un préstamo si falta el estado devuelto o la fecha real, y sanción vigente cuando `fecha_fin >= CURRENT_DATE`, siguiendo el criterio actual de préstamos.
+
+Para impedir un préstamo concurrente a una baja, se bloquea la fila del usuario y se utiliza un helper VOLATILE que vuelve a leer obligaciones después de esperar el bloqueo. El trigger propio `trg_cu02_cuentas_activas_prestamo` bloquea las cuentas participantes y comprueba su estado antes de insertar o reasignar un préstamo. No se ejecuta al registrar una devolución histórica y no reemplaza `fn_registrar_prestamo`. La prueba local verifica permisos, estados y volatilidad; no sustituye una prueba concurrente de dos conexiones contra PostgreSQL compartido.
+
+`database/cu02_recomendaciones_editorial.sql` concentra la escritura de la lista en una RPC acotada; conserva el SELECT existente de la relación para Contenido. `database/cu02_perfil_publico.sql` agrega las dos columnas profesionales y actualiza las proyecciones propias/públicas con listas explícitas de campos. Las preferencias, políticas y bucket privados se conservan.
+
+## Validación y límites
+
+- 118 pruebas locales de Usuarios aprobadas, incluidas reglas SQL de solicitudes, aislamiento, duplicados, baja lógica, conservación de obras/Auth, obligaciones, sanciones, recomendaciones y datos profesionales. El handler verifica identidad antes de crear el cliente de servidor y distingue baja personal de solicitud institucional.
+- Lint y build correctos con los avisos previos de Contenido y tamaño de bundle; `deno check --no-lock` correcto. No hay dependencias nuevas en la aplicación.
+- Chromium aislado con Auth/RPC/Storage interceptados: edición, error conservando borrador, imágenes, credenciales, resumen profesional, búsqueda con error/reintento, orden editorial, solicitud legal conservando datos, solicitud de baja institucional conservando estado activo, obligaciones, baja personal, aviso al salir e ingreso bloqueado. Vistas móviles sin desborde ni errores React. No son pruebas de credenciales ni bajas reales.
+- Quedan pendientes la activación y recorrido real del cambio de correo (dos URLs exactas de la etapa 3), pruebas autenticadas de titulares/Storage y el consumidor administrativo de CU16. Dominio, hosting y SMTP/remitente/idioma siguen pospuestos por decisión del usuario. No se declara el CU02 integrado en `main` ni publicado en un sitio público.
+
+El instructivo técnico original permite crear las tablas propias del módulo en la base común. El despliegue se realiza desde archivos versionados, con comprobación previa de las definiciones existentes y registro de migración, sin recrear el esquema ni alterar datos de cuentas para facilitar pruebas. La revisión del equipo sigue correspondiendo al PR antes de integrar código en `main`.

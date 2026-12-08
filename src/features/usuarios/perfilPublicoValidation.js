@@ -66,6 +66,8 @@ export function datosPublicosDesdePerfil(perfil) {
   return {
     imagenPerfilUrl: publico.imagen_url ?? '',
     biografia: publico.biografia ?? '',
+    resumenProfesional: publico.resumen_profesional ?? '',
+    distinciones: publico.distinciones ?? '',
     generos: Array.isArray(publico.generos) ? publico.generos : [],
     intereses: Array.isArray(publico.intereses) ? publico.intereses : [],
     enlacesExternos: Array.isArray(publico.enlaces_externos) ? publico.enlaces_externos : [],
@@ -91,11 +93,14 @@ export function validarImagenPerfil(archivo) {
 }
 
 export function validarCampoPublico(datos, tipoUsuario, campo) {
-  const campos = ['biografia', 'generos', 'intereses', 'horariosAtencion', 'enlacesExternos', 'contacto', 'perfilVisible', 'ubicacionVisible']
+  const campos = ['biografia', 'resumenProfesional', 'distinciones', 'generos', 'intereses', 'horariosAtencion', 'enlacesExternos', 'contacto', 'perfilVisible', 'ubicacionVisible']
   if (!campos.includes(campo)) return ['Este dato no admite edición.']
   if ((campo === 'intereses' && tipoUsuario !== 'lector_escritor') ||
       (campo === 'generos' && tipoUsuario === 'biblioteca') ||
-      (campo === 'horariosAtencion' && tipoUsuario !== 'biblioteca')) return ['Este dato no admite edición para el tipo de cuenta actual.']
+      (campo === 'horariosAtencion' && tipoUsuario !== 'biblioteca') ||
+      (['resumenProfesional','distinciones'].includes(campo) && tipoUsuario !== 'lector_escritor')) return ['Este dato no admite edición para el tipo de cuenta actual.']
+  if (campo==='resumenProfesional' && datos.resumenProfesional.trim().length>1000) return ['El resumen profesional no puede superar los 1000 caracteres.']
+  if (campo==='distinciones' && datos.distinciones.trim().length>2000) return ['Las distinciones no pueden superar los 2000 caracteres.']
   if (campo === 'biografia') {
     const limite = tipoUsuario === 'lector_escritor' ? 400 : 600
     if (datos.biografia.trim().length > limite) {

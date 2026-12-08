@@ -10,7 +10,7 @@ import {
 
 test('normaliza un perfil público incompleto con valores seguros', () => {
   assert.deepEqual(datosPublicosDesdePerfil({}), {
-    imagenPerfilUrl: '', biografia: '', generos: [], intereses: [], horariosAtencion: '',
+    imagenPerfilUrl: '', biografia: '', resumenProfesional: '', distinciones: '', generos: [], intereses: [], horariosAtencion: '',
     enlacesExternos: [], emailContacto: '', telefonoContacto: '',
     perfilVisible: true, ubicacionVisible: false, contactoVisible: false,
   })

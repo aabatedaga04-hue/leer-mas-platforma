@@ -90,6 +90,8 @@ export default function VistaPreviaPerfil() {
         ...actual.publico,
         imagen_url: datos.imagenPerfilUrl,
         biografia: datos.biografia,
+        resumen_profesional: datos.resumenProfesional,
+        distinciones: datos.distinciones,
         generos: datos.generos,
         intereses: datos.intereses,
         enlaces_externos: datos.enlacesExternos,

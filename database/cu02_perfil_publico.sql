@@ -5,6 +5,8 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS public.perfil_publico (
     id_usuario UUID PRIMARY KEY REFERENCES public.usuario(id_usuario) ON DELETE CASCADE,
     biografia TEXT NOT NULL DEFAULT '' CHECK (length(biografia) <= 600),
+    resumen_profesional TEXT NOT NULL DEFAULT '' CHECK (length(resumen_profesional) <= 1000),
+    distinciones TEXT NOT NULL DEFAULT '' CHECK (length(distinciones) <= 2000),
     imagen_ruta TEXT,
     perfil_visible BOOLEAN NOT NULL DEFAULT TRUE,
     ubicacion_visible BOOLEAN NOT NULL DEFAULT FALSE,
@@ -16,6 +18,9 @@ CREATE TABLE IF NOT EXISTS public.perfil_publico (
         jsonb_typeof(enlaces_externos) = 'array' AND jsonb_array_length(enlaces_externos) <= 5
     )
 );
+
+ALTER TABLE public.perfil_publico ADD COLUMN IF NOT EXISTS resumen_profesional TEXT NOT NULL DEFAULT '' CHECK (length(resumen_profesional) <= 1000);
+ALTER TABLE public.perfil_publico ADD COLUMN IF NOT EXISTS distinciones TEXT NOT NULL DEFAULT '' CHECK (length(distinciones) <= 2000);
 
 CREATE TABLE IF NOT EXISTS public.catalogo_preferencia_perfil (
     tipo TEXT NOT NULL CHECK (tipo IN ('genero', 'interes')),
@@ -64,6 +69,7 @@ BEGIN
     END IF;
     SELECT jsonb_build_object(
         'biografia', coalesce(p.biografia, ''), 'imagen_ruta', p.imagen_ruta,
+        'resumen_profesional', coalesce(p.resumen_profesional,''), 'distinciones', coalesce(p.distinciones,''),
         'perfil_visible', coalesce(p.perfil_visible, l.perfil_publico, TRUE),
         'ubicacion_visible', coalesce(p.ubicacion_visible, FALSE),
         'contacto_visible', coalesce(p.contacto_visible, FALSE),
@@ -114,6 +120,12 @@ BEGIN
             RAISE EXCEPTION 'La presentación supera la longitud permitida';
         END IF;
         UPDATE public.perfil_publico SET biografia = v_texto WHERE id_usuario = auth.uid();
+    ELSIF p_campo IN ('resumenProfesional','distinciones') AND v_tipo='lector_escritor' THEN
+        IF jsonb_typeof(p_valor) IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'La presentación profesional no es válida'; END IF;
+        v_texto:=trim(p_valor #>> '{}');
+        IF length(v_texto)>(CASE WHEN p_campo='resumenProfesional' THEN 1000 ELSE 2000 END) THEN RAISE EXCEPTION 'El texto supera la longitud permitida'; END IF;
+        IF p_campo='resumenProfesional' THEN UPDATE public.perfil_publico SET resumen_profesional=v_texto WHERE id_usuario=auth.uid();
+        ELSE UPDATE public.perfil_publico SET distinciones=v_texto WHERE id_usuario=auth.uid(); END IF;
     ELSIF p_campo IN ('generos', 'intereses') THEN
         IF (p_campo = 'generos' AND v_tipo = 'biblioteca') OR (p_campo = 'intereses' AND v_tipo <> 'lector_escritor') THEN
             RAISE EXCEPTION 'Este dato no admite edición para el tipo de cuenta actual';
@@ -205,6 +217,10 @@ RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_
         'id_usuario', u.id_usuario, 'tipo_usuario', u.tipo_usuario,
         'nombre_publico', coalesce(l.apodo, b.nombre, e.nombre_fantasia),
         'biografia', coalesce(p.biografia, ''), 'imagen_ruta', p.imagen_ruta,
+        'resumen_profesional', CASE WHEN u.tipo_usuario='lector_escritor' THEN coalesce(p.resumen_profesional,'') ELSE '' END,
+        'distinciones', CASE WHEN u.tipo_usuario='lector_escritor' THEN coalesce(p.distinciones,'') ELSE '' END,
+        'recomendaciones', coalesce((SELECT jsonb_agg(jsonb_build_object('id',o.id_obra,'titulo',o.titulo,'genero',o.genero) ORDER BY r.orden,o.id_obra)
+            FROM public.editorial_obra_recomendada r JOIN public.obra o USING(id_obra) WHERE r.id_editorial=u.id_usuario AND o.estado='publicada'),'[]'),
         'ubicacion', CASE WHEN coalesce(p.ubicacion_visible, FALSE) THEN concat_ws(', ', u.localidad, u.pais) ELSE NULL END,
         'email_contacto', CASE WHEN coalesce(p.contacto_visible, FALSE) THEN p.email_contacto ELSE '' END,
         'telefono_contacto', CASE WHEN coalesce(p.contacto_visible, FALSE) THEN p.telefono_contacto ELSE '' END,

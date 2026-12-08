@@ -44,9 +44,9 @@ async function leerDatos(request) {
   return JSON.parse(new TextDecoder().decode(bytes))
 }
 
-// No necesita service_role: Auth verifica la clave actual en una sesion efimera
-// independiente. La cuenta objetivo siempre viene del JWT validado por Auth.
-export function crearManejadorSeguridad({ createClient, supabaseUrl, clavePublica, origenesPermitidos, cambioCorreoHabilitado = false }) {
+// Credenciales: solo clave publica. La clave de servidor se usa exclusivamente
+// para las RPC de gestion, DESPUES de validar JWT, cuenta y contraseña actual.
+export function crearManejadorSeguridad({ createClient, supabaseUrl, clavePublica, claveSecreta, origenesPermitidos, cambioCorreoHabilitado = false }) {
   return async (request) => {
     const origen = request.headers.get('origin')
     const permitido = origenesPermitidos.includes(origen)
@@ -71,13 +71,15 @@ export function crearManejadorSeguridad({ createClient, supabaseUrl, clavePublic
       try { datos = await leerDatos(request) } catch {
         return respuesta({ error: 'La solicitud está incompleta o supera el tamaño permitido.' }, 400)
       }
-      if (!datos || !['capacidades','cambiar_contrasena','cambiar_correo'].includes(datos.accion)) return respuesta({ error: 'La operación solicitada no está permitida.' }, 400)
+      if (!datos || !['capacidades','cambiar_contrasena','cambiar_correo','solicitar_modificacion','desactivar_cuenta'].includes(datos.accion)) return respuesta({ error: 'La operación solicitada no está permitida.' }, 400)
       if (datos.accion !== 'capacidades' && (typeof datos.contrasenaActual !== 'string' || !datos.contrasenaActual || datos.contrasenaActual.length > 1024)) {
         return respuesta({ error: 'Ingresá tu contraseña actual para verificar tu identidad.' }, 400)
       }
       if (datos.accion === 'cambiar_contrasena' && (!contrasenaValida(datos.nuevaContrasena) || datos.nuevaContrasena !== datos.confirmacion)) {
         return respuesta({ error: 'La contraseña nueva debe cumplir los requisitos y coincidir con su confirmación.' }, 400)
       }
+      if (datos.accion === 'desactivar_cuenta' && datos.confirmacion !== 'DESACTIVAR') return respuesta({ error: 'Confirmá explícitamente la desactivación para continuar.' }, 400)
+      if (datos.accion === 'solicitar_modificacion' && (!datos.datosInstitucionales || typeof datos.datosInstitucionales !== 'object' || Array.isArray(datos.datosInstitucionales))) return respuesta({ error: 'Completá los datos institucionales que querés solicitar.' }, 400)
       const nuevoCorreo = typeof datos.nuevoCorreo === 'string' ? datos.nuevoCorreo.trim().toLowerCase() : ''
       if (datos.accion === 'cambiar_correo' && (nuevoCorreo.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nuevoCorreo))) {
         return respuesta({ error: 'Ingresá un correo electrónico válido.' }, 400)
@@ -87,15 +89,41 @@ export function crearManejadorSeguridad({ createClient, supabaseUrl, clavePublic
       if (errorIdentidad || !identidad?.user?.id || !identidad.user.email || !identidad.user.email_confirmed_at) return respuesta({ error: 'Tu sesión no es válida. Volvé a ingresar.' }, 401)
       const { data: perfil, error: errorPerfil } = await cuenta.from('usuario').select('estado,tipo_usuario').eq('id_usuario', identidad.user.id).maybeSingle()
       if (errorPerfil) return respuesta({ error: 'No pudimos comprobar el estado de tu cuenta. Intentá nuevamente.' }, 503)
-      if (!perfil || perfil.estado !== 'activo' || !TIPOS.includes(perfil.tipo_usuario)) return respuesta({ error: 'Tu cuenta no está habilitada para cambiar credenciales.' }, 403)
-      if (datos.accion === 'capacidades') return respuesta({ cambio_contrasena: true, cambio_correo: cambioCorreoHabilitado })
+      const bajaReintentable = datos.accion === 'desactivar_cuenta' && perfil?.estado === 'baja' && perfil.tipo_usuario === 'lector_escritor'
+      if (!perfil || (perfil.estado !== 'activo' && !bajaReintentable) || !TIPOS.includes(perfil.tipo_usuario)) return respuesta({ error: 'Tu cuenta no está habilitada para realizar esta operación.' }, 403)
+      if (datos.accion === 'capacidades') return respuesta({ cambio_contrasena: true, cambio_correo: cambioCorreoHabilitado, gestion_cuenta: Boolean(claveSecreta) })
       if (datos.accion === 'cambiar_correo' && !cambioCorreoHabilitado) return respuesta({ error: 'El cambio de correo todavía no está disponible. Tu correo actual se mantiene vigente.' }, 503)
       if (datos.accion === 'cambiar_correo' && nuevoCorreo === identidad.user.email?.toLowerCase()) return respuesta({ error: 'Ingresá un correo diferente del actual.' }, 400)
+      const esGestion = ['solicitar_modificacion','desactivar_cuenta'].includes(datos.accion)
+      if (esGestion && !claveSecreta) return respuesta({ error: 'La gestión de cuenta todavía no está disponible.' }, 503)
+      if (datos.accion === 'solicitar_modificacion' && !['biblioteca','editorial'].includes(perfil.tipo_usuario)) return respuesta({ error: 'Esta solicitud corresponde a una cuenta institucional.' }, 403)
 
       verificador = createClient(supabaseUrl, clavePublica, { auth: OPCIONES_AUTH })
       const { data: ingreso, error: errorIngreso } = await verificador.auth.signInWithPassword({ email: identidad.user.email, password: datos.contrasenaActual })
       if (errorIngreso) return respuesta({ error: errorAuth(errorIngreso) }, 400)
       if (!ingreso?.user?.id || ingreso.user.id !== identidad.user.id || !ingreso.session) return respuesta({ error: 'No pudimos verificar tu identidad.' }, 401)
+
+      if (esGestion) {
+        const servidor = createClient(supabaseUrl, claveSecreta, { auth: OPCIONES_AUTH })
+        const esPersonal = perfil.tipo_usuario === 'lector_escritor'
+        const nombreRpc = datos.accion === 'desactivar_cuenta' && esPersonal ? 'fn_cu02_desactivar_personal' : 'fn_cu02_solicitar_gestion'
+        const parametros = { p_usuario: identidad.user.id }
+        if (nombreRpc === 'fn_cu02_solicitar_gestion') Object.assign(parametros, {
+          p_tipo: datos.accion === 'desactivar_cuenta' ? 'desactivacion_institucional' : 'modificacion_institucional',
+          p_datos: datos.accion === 'solicitar_modificacion' ? datos.datosInstitucionales : {}, p_motivo: typeof datos.motivo === 'string' ? datos.motivo : '',
+        })
+        const { data: gestion, error: errorGestion } = await servidor.rpc(nombreRpc, parametros)
+        if (errorGestion) return respuesta({ error: errorGestion.code === 'P0001' ? errorGestion.message : errorGestion.code === '23505' ? 'Ya tenés una solicitud pendiente de este tipo.' : 'No pudimos registrar la operación. Consultá su estado antes de repetirla.' },400)
+        if (nombreRpc === 'fn_cu02_solicitar_gestion') {
+          if (!Number.isInteger(gestion) || gestion < 1) return respuesta({ error: 'No pudimos comprobar la solicitud. Consultá su estado antes de repetirla.' },502)
+          return respuesta({solicitud_registrada:true,id_solicitud:gestion,pendiente:true})
+        }
+        if (gestion?.cuenta_desactivada !== true) return respuesta({error:'No pudimos comprobar la desactivación. Revisá el estado de tu cuenta antes de repetirla.'},502)
+        try {
+          const {error:errorSalida}=await verificador.auth.signOut({scope:'global'})
+          return respuesta({cuenta_desactivada:true,sesiones_cerradas:!errorSalida})
+        } catch { return respuesta({cuenta_desactivada:true,sesiones_cerradas:false}) }
+      }
 
       if (datos.accion === 'cambiar_correo') {
         const { data: cambio, error } = await verificador.auth.updateUser({ email: nuevoCorreo }, { emailRedirectTo: `${origen}/confirmar-cambio-correo` })

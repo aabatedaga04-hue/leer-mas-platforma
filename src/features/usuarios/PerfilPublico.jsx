@@ -293,6 +293,14 @@ export default function PerfilPublico({ perfil, onGuardar, onCambiarImagen, esVi
       </div>
 
       <div className="grid gap-2 min-[620px]:grid-cols-2">
+        {tipo==='lector_escritor' && <>
+          <CampoPublico etiqueta="Resumen profesional" valor={datos.resumenProfesional || <span className="text-slate-500">Tu recorrido y experiencia en la escritura.</span>} activo={campoActivo==='resumenProfesional'} bloqueado={Boolean(campoActivo)} onEditar={()=>editar('resumenProfesional')} onGuardar={guardar('resumenProfesional')} onCancelar={cancelar}>
+            <textarea autoFocus rows={4} maxLength={1000} value={datos.resumenProfesional} onChange={(e)=>setDatos((actual)=>({...actual,resumenProfesional:e.target.value}))} aria-label="Resumen profesional" className={INPUT} /><p className="text-right text-xs text-slate-500">{datos.resumenProfesional.length} / 1000</p>
+          </CampoPublico>
+          <CampoPublico etiqueta="Premios y distinciones" valor={datos.distinciones ? <p className="whitespace-pre-line">{datos.distinciones}</p> : <span className="text-slate-500">Reconocimientos que quieras compartir.</span>} activo={campoActivo==='distinciones'} bloqueado={Boolean(campoActivo)} onEditar={()=>editar('distinciones')} onGuardar={guardar('distinciones')} onCancelar={cancelar}>
+            <textarea autoFocus rows={4} maxLength={2000} value={datos.distinciones} onChange={(e)=>setDatos((actual)=>({...actual,distinciones:e.target.value}))} aria-label="Premios y distinciones" placeholder="Podés escribir un reconocimiento por línea." className={INPUT} /><p className="text-right text-xs text-slate-500">{datos.distinciones.length} / 2000</p>
+          </CampoPublico>
+        </>}
         <CampoPublico etiqueta={etiquetaPresentacion} valor={textoPresentacion} activo={campoActivo === 'biografia'} bloqueado={Boolean(campoActivo)} onEditar={() => editar('biografia')} onGuardar={guardar('biografia')} onCancelar={cancelar} amplio>
           <textarea autoFocus rows="4" maxLength={tipo === 'lector_escritor' ? 400 : 600} value={datos.biografia} onChange={(evento) => setDatos((actual) => ({ ...actual, biografia: evento.target.value }))} className={INPUT} placeholder={tipo === 'lector_escritor' ? 'Tus lecturas, tu escritura o lo que quieras contarle a la comunidad…' : 'Historia, propósito y propuesta de la institución…'} />
           <p className="text-right text-xs text-slate-500">{datos.biografia.length} / {tipo === 'lector_escritor' ? 400 : 600}</p>
