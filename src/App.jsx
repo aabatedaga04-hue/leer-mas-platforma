@@ -11,6 +11,7 @@ import LimiteDeError from './components/LimiteDeError'
 import AuthModal from './features/usuarios/AuthModal'
 import CatalogoBuscador from './features/contenido/CatalogoBuscador'
 import FichaObra from './features/contenido/FichaObra'
+import PerfilAutor from './features/contenido/PerfilAutor'
 import MisListas from './features/contenido/MisListas'
 import GestionPrestamos from './features/bibliotecas/GestionPrestamos'
 import { AuthProvider } from './features/usuarios/AuthProvider'
@@ -114,6 +115,10 @@ function AppContent() {
             <Route path="/catalogo" element={<CatalogoBuscador />} />
             <Route path="/obra/externa/:googleBooksId" element={<FichaObra />} />
             <Route path="/obra/:idObra" element={<FichaObra />} />
+            {/* Perfil de autor, público como la ficha. Dos rutas porque hay dos
+                tipos de autor: de libros (por nombre) y de la plataforma (por id). */}
+            <Route path="/autor/libro/:nombre" element={<PerfilAutor />} />
+            <Route path="/autor/:idAutor" element={<PerfilAutor />} />
 
             {/* CU06a. Sin RutaProtegida a propósito: sin sesión la vista invita
                 a ingresar en vez de redirigir. */}
