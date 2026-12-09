@@ -1,4 +1,4 @@
-name: Validar CU01
+name: Validar plataforma
 
 on:
   pull_request:
@@ -23,6 +23,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Comprobar Bibliotecas junto con la integración de Usuarios
+        run: node --test src/features/bibliotecas/*.test.js
       - run: npm run lint
       - run: npm run build
       # La compilacion y los tests no necesitan claves ni escriben en Supabase.
