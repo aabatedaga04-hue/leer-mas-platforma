@@ -37,11 +37,13 @@ import {
   buscarObras,
   catalogarLibro,
   obtenerGeneros,
+  resolverAnioPublicacion,
 } from './catalogoApi'
+import AgregarALista from './AgregarALista'
 import { Estrellas, EtiquetaTipo, PortadaObra } from './piezasObra'
 import { useDebounce } from './useDebounce'
 import { buscarVolumenes, esMismaObra } from '../../services/googleBooksApi'
-import { supabase } from '../../supabaseClient'
+import { useAuth } from '../usuarios/useAuth'
 
 const TIPOS = [
   { valor: TIPO_OBRA.TODOS, etiqueta: 'Todas' },
@@ -92,8 +94,10 @@ export default function CatalogoBuscador() {
   const [params, setParams] = useSearchParams()
 
   // Fuente de verdad de los filtros: la URL.
-  const titulo = params.get('titulo') ?? ''
-  const autor = params.get('autor') ?? ''
+  // Un solo término para título o autor. Los enlaces viejos con ?titulo= o
+  // ?autor= (por ejemplo, las etiquetas de la ficha) se leen igual.
+  const texto =
+    params.get('q') ?? [params.get('titulo'), params.get('autor')].filter(Boolean).join(' ')
   const genero = params.get('genero') ?? ''
   const tipo = params.get('tipo') ?? TIPO_OBRA.TODOS
   const orden = params.get('orden') ?? ORDEN.TITULO
@@ -103,10 +107,8 @@ export default function CatalogoBuscador() {
 
   // Los campos de texto se escriben localmente y bajan a la URL con retraso,
   // para no disparar una consulta por cada tecla.
-  const [textoTitulo, setTextoTitulo] = useState(titulo)
-  const [textoAutor, setTextoAutor] = useState(autor)
-  const tituloRetrasado = useDebounce(textoTitulo)
-  const autorRetrasado = useDebounce(textoAutor)
+  const [textoTipeado, setTextoTipeado] = useState(texto)
+  const textoRetrasado = useDebounce(textoTipeado)
 
   const [generos, setGeneros] = useState([])
   const [resultado, setResultado] = useState({ obras: [], total: 0 })
@@ -122,16 +124,14 @@ export default function CatalogoBuscador() {
   const [enProceso, setEnProceso] = useState(null)
   const [errorAlta, setErrorAlta] = useState(null)
 
-  // No hay contexto de auth en el proyecto todavía. AuthModal es un simulador y
-  // no crea sesión: sin un signIn real contra Supabase, `haySesion` queda false
-  // y el alta al catálogo no está disponible.
-  const [haySesion, setHaySesion] = useState(false)
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setHaySesion(Boolean(data?.session)))
-    const { data } = supabase.auth.onAuthStateChange((_evento, sesion) =>
-      setHaySesion(Boolean(sesion)),
-    )
-    return () => data?.subscription?.unsubscribe()
+  // Sesión y rol desde CU01. El lector guarda resultados en sus listas (CU06b);
+  // el alta al catálogo es una acción interna que solo ven los demás roles.
+  const { perfil, estaAutenticado, estaActivo } = useAuth()
+  const esLector = estaActivo && perfil?.tipo_usuario === 'lector_escritor'
+  const puedeCatalogar = estaAutenticado && Boolean(perfil) && perfil.tipo_usuario !== 'lector_escritor'
+
+  const marcarCatalogado = useCallback((googleBooksId, idObra) => {
+    setRecienCatalogados((previos) => new Map(previos).set(googleBooksId, idObra))
   }, [])
 
   const actualizarFiltro = useCallback(
@@ -154,17 +154,13 @@ export default function CatalogoBuscador() {
   )
 
   // Texto tipeado -> URL.
+  // Al escribir se pasa a ?q= y se descartan los parámetros viejos.
   useEffect(() => {
-    if (tituloRetrasado !== titulo) actualizarFiltro({ titulo: tituloRetrasado })
-  }, [tituloRetrasado, titulo, actualizarFiltro])
-
-  useEffect(() => {
-    if (autorRetrasado !== autor) actualizarFiltro({ autor: autorRetrasado })
-  }, [autorRetrasado, autor, actualizarFiltro])
+    if (textoRetrasado !== texto) actualizarFiltro({ q: textoRetrasado, titulo: null, autor: null })
+  }, [textoRetrasado, texto, actualizarFiltro])
 
   // URL -> texto tipeado, para que "atrás" y "limpiar filtros" se reflejen en los inputs.
-  useEffect(() => setTextoTitulo((actual) => (actual === titulo ? actual : titulo)), [titulo])
-  useEffect(() => setTextoAutor((actual) => (actual === autor ? actual : autor)), [autor])
+  useEffect(() => setTextoTipeado((actual) => (actual === texto ? actual : texto)), [texto])
 
   // Géneros del filtro. Si falla no rompe la búsqueda: el select queda vacío.
   useEffect(() => {
@@ -181,7 +177,7 @@ export default function CatalogoBuscador() {
     setCargando(true)
     setError(null)
 
-    buscarObras({ titulo, autor, genero, tipo, orden, direccion, pagina, signal: controlador.signal })
+    buscarObras({ texto, genero, tipo, orden, direccion, pagina, signal: controlador.signal })
       .then((datos) => {
         setResultado(datos)
         setCargando(false)
@@ -194,9 +190,9 @@ export default function CatalogoBuscador() {
       })
 
     return () => controlador.abort()
-  }, [titulo, autor, genero, tipo, orden, direccion, pagina, intento])
+  }, [texto, genero, tipo, orden, direccion, pagina, intento])
 
-  const hayTermino = Boolean(titulo.trim() || autor.trim())
+  const hayTermino = Boolean(texto.trim())
 
   // Google no conoce nuestros géneros ni tiene escritos de la comunidad, así que
   // esos dos filtros excluyen la fuente externa en lugar de contradecirla.
@@ -216,15 +212,9 @@ export default function CatalogoBuscador() {
     setCargandoSugerencias(true)
     setErrorSugerencias(null)
 
-    // La sintaxis de Google permite mapear nuestros campos uno a uno.
-    const consulta = [
-      titulo.trim() && `intitle:${titulo.trim()}`,
-      autor.trim() && `inauthor:${autor.trim()}`,
-    ]
-      .filter(Boolean)
-      .join(' ')
-
-    buscarVolumenes(consulta, {
+    // Sin intitle:/inauthor:: la búsqueda general de Google ya mira título y
+    // autor, y admite mezclarlos ("rayuela cortázar").
+    buscarVolumenes(texto.trim(), {
       maxResultados: SUGERENCIAS_GOOGLE * 3, // margen para descartar los ya catalogados
       signal: controlador.signal,
     })
@@ -238,7 +228,9 @@ export default function CatalogoBuscador() {
         )
         if (controlador.signal.aborted) return
 
-        setSugerencias(resultados.filter((v) => !yaCatalogados.has(v.googleBooksId)))
+        // Sin portada no aparecen en el catálogo. La portada del resultado ya
+        // puede venir prestada de otra edición del grupo (ver fusionarEdiciones).
+        setSugerencias(resultados.filter((v) => v.portadaUrl && !yaCatalogados.has(v.googleBooksId)))
         setCargandoSugerencias(false)
       })
       .catch((fallo) => {
@@ -249,12 +241,12 @@ export default function CatalogoBuscador() {
       })
 
     return () => controlador.abort()
-  }, [consultarGoogle, titulo, autor])
+  }, [consultarGoogle, texto])
 
   const { obras, total } = resultado
   const totalPaginas = Math.max(1, Math.ceil(total / RESULTADOS_POR_PAGINA))
   const esUltimaPagina = pagina >= totalPaginas
-  const hayFiltros = Boolean(titulo || autor || genero || tipo !== TIPO_OBRA.TODOS)
+  const hayFiltros = Boolean(texto || genero || tipo !== TIPO_OBRA.TODOS)
 
   // Descarta las ediciones que ya aparecen como obra local. El cruce por id de
   // Google no alcanza: una edición distinta del mismo libro trae otro id, así
@@ -280,22 +272,46 @@ export default function CatalogoBuscador() {
   const sugerenciasVisibles = esUltimaPagina ? sugerenciasFiltradas : []
   const totalEncontrado = total + sugerenciasFiltradas.length
 
+  // Google solo conoce ediciones: el año que trae suele ser el de una
+  // reedición. Se muestra mientras tanto y se refina en segundo plano con el
+  // año de primera publicación, el mismo que se guarda al catalogar.
+  const [aniosOriginales, setAniosOriginales] = useState(new Map())
+  const idsVisibles = sugerenciasVisibles.map((volumen) => volumen.googleBooksId).join('|')
+  useEffect(() => {
+    if (!idsVisibles) return
+    const controlador = new AbortController()
+    for (const volumen of sugerenciasVisibles) {
+      resolverAnioPublicacion(volumen, { signal: controlador.signal })
+        .then((anio) => {
+          if (controlador.signal.aborted || !anio) return
+          setAniosOriginales((previos) =>
+            previos.get(volumen.googleBooksId) === anio
+              ? previos
+              : new Map(previos).set(volumen.googleBooksId, anio),
+          )
+        })
+        .catch(() => {})
+    }
+    return () => controlador.abort()
+    // Depende de qué volúmenes se ven, no de la identidad del array.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsVisibles])
+
   const agregarAlCatalogo = useCallback(async (volumen) => {
     setEnProceso(volumen.googleBooksId)
     setErrorAlta(null)
     try {
       const idObra = await catalogarLibro(volumen)
-      setRecienCatalogados((previos) => new Map(previos).set(volumen.googleBooksId, idObra))
+      marcarCatalogado(volumen.googleBooksId, idObra)
     } catch (fallo) {
       setErrorAlta({ id: volumen.googleBooksId, mensaje: fallo.message })
     } finally {
       setEnProceso(null)
     }
-  }, [])
+  }, [marcarCatalogado])
 
   const limpiarFiltros = () => {
-    setTextoTitulo('')
-    setTextoAutor('')
+    setTextoTipeado('')
     setParams(new URLSearchParams(), { replace: true })
   }
 
@@ -319,35 +335,21 @@ export default function CatalogoBuscador() {
           onSubmit={(evento) => evento.preventDefault()}
           className="grid gap-5 rounded-lg border border-slate-800 bg-slate-900/40 p-5 md:grid-cols-2 lg:grid-cols-4"
         >
-          <div>
-            <label htmlFor="filtro-titulo" className="mb-1.5 block text-sm font-medium text-slate-300">
-              Título
+          <div className="md:col-span-2">
+            <label htmlFor="filtro-texto" className="mb-1.5 block text-sm font-medium text-slate-300">
+              Título o autor
             </label>
             <input
-              id="filtro-titulo"
+              id="filtro-texto"
               type="search"
-              value={textoTitulo}
-              onChange={(evento) => setTextoTitulo(evento.target.value)}
-              placeholder="Ej.: Rayuela"
+              value={textoTipeado}
+              onChange={(evento) => setTextoTipeado(evento.target.value)}
+              placeholder="Ej.: Rayuela, Cortázar o «rayuela cortázar»"
+              aria-describedby="ayuda-texto"
               className={CLASES_CAMPO}
             />
-          </div>
-
-          <div>
-            <label htmlFor="filtro-autor" className="mb-1.5 block text-sm font-medium text-slate-300">
-              Autor
-            </label>
-            <input
-              id="filtro-autor"
-              type="search"
-              value={textoAutor}
-              onChange={(evento) => setTextoAutor(evento.target.value)}
-              placeholder="Nombre o apodo"
-              aria-describedby="ayuda-autor"
-              className={CLASES_CAMPO}
-            />
-            <p id="ayuda-autor" className="mt-1 text-xs text-slate-500">
-              En Escritos busca por apodo de la plataforma.
+            <p id="ayuda-texto" className="mt-1 text-xs text-slate-500">
+              Podés combinar palabras del título y del autor. En Escritos, el autor es el apodo en la plataforma.
             </p>
           </div>
 
@@ -547,10 +549,13 @@ export default function CatalogoBuscador() {
             }`}
           >
             {obras.map((obra) => (
-              <li key={`obra-${obra.id}`}>
+              <li
+                key={`obra-${obra.id}`}
+                className="flex border-l-2 border-transparent transition-colors hover:border-(--color-brand-primary) hover:bg-slate-900/60"
+              >
                 <Link
                   to={`/obra/${obra.id}`}
-                  className={`group flex gap-4 border-l-2 border-transparent py-4 pl-4 pr-2 transition-colors hover:border-(--color-brand-primary) hover:bg-slate-900/60 ${CLASES_FOCO}`}
+                  className={`group flex min-w-0 flex-1 gap-4 py-4 pl-4 pr-2 ${CLASES_FOCO}`}
                 >
                   <PortadaObra obra={obra} />
 
@@ -581,6 +586,12 @@ export default function CatalogoBuscador() {
                         </span>
                       )}
                       <Estrellas valor={obra.promedioCalificacion} />
+                      {/* Una sola fila por obra: las ediciones se ven en la ficha. */}
+                      {obra.cantidadEdiciones > 1 && (
+                        <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-400">
+                          {obra.cantidadEdiciones} ediciones
+                        </span>
+                      )}
                     </div>
 
                     {obra.sinopsis && (
@@ -590,6 +601,14 @@ export default function CatalogoBuscador() {
                     )}
                   </div>
                 </Link>
+
+                {/* CU06b: fuera del enlace, un <button> dentro de un <a> es
+                    HTML inválido. */}
+                {esLector && (
+                  <div className="flex shrink-0 items-start py-4 pr-2">
+                    <AgregarALista obra={obra} invitarSinSesion={false} />
+                  </div>
+                )}
               </li>
             ))}
 
@@ -633,10 +652,12 @@ export default function CatalogoBuscador() {
                         {volumen.autorTexto ?? (
                           <span className="italic text-slate-500">Autoría no informada</span>
                         )}
-                        {volumen.fechaPublicacion && (
+                        {(aniosOriginales.get(volumen.googleBooksId) ?? volumen.fechaPublicacion) && (
                           <span className="text-slate-500">
                             {' '}
-                            · {volumen.fechaPublicacion.slice(0, 4)}
+                            ·{' '}
+                            {aniosOriginales.get(volumen.googleBooksId) ??
+                              volumen.fechaPublicacion.slice(0, 4)}
                           </span>
                         )}
                       </p>
@@ -660,11 +681,19 @@ export default function CatalogoBuscador() {
                     </div>
                   </Link>
 
-                  {/* La acción de alta solo existe para quien tiene sesión. Sin
-                      ella no se muestra nada: un botón deshabilitado delataría
-                      que esta obra todavía no está en la base. */}
+                  {/* Lector: "Agregar a lista", que cataloga en silencio al
+                      guardar. Otros roles con sesión: alta explícita al
+                      catálogo. Sin sesión no se muestra nada: un botón
+                      deshabilitado delataría que la obra no está en la base. */}
                   <div className="flex shrink-0 items-start py-4 pr-2">
-                    {idObra ? (
+                    {esLector ? (
+                      <AgregarALista
+                        obra={{ id: idObra ?? null, titulo: volumen.titulo }}
+                        onCatalogar={() => catalogarLibro(volumen)}
+                        onCatalogada={(id) => marcarCatalogado(volumen.googleBooksId, id)}
+                        invitarSinSesion={false}
+                      />
+                    ) : idObra ? (
                       <Link
                         to={`/obra/${idObra}`}
                         className={`inline-flex items-center gap-1.5 rounded-full border border-(--color-brand-mint)/50 px-4 py-1.5 text-sm text-(--color-brand-mint) transition-colors hover:bg-(--color-brand-mint)/10 ${CLASES_FOCO}`}
@@ -672,7 +701,7 @@ export default function CatalogoBuscador() {
                         <Check aria-hidden="true" className="size-4" />
                         Ver ficha
                       </Link>
-                    ) : haySesion ? (
+                    ) : puedeCatalogar ? (
                       <button
                         type="button"
                         onClick={() => agregarAlCatalogo(volumen)}
@@ -684,7 +713,7 @@ export default function CatalogoBuscador() {
                         ) : (
                           <BookPlus aria-hidden="true" className="size-4" />
                         )}
-                        {procesando ? 'Agregando…' : 'Agregar'}
+                        {procesando ? 'Agregando…' : 'Agregar al catálogo'}
                         <span className="sr-only"> {volumen.titulo}</span>
                       </button>
                     ) : null}

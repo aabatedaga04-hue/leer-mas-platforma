@@ -2,6 +2,7 @@
 verify_jwt = false
 
 # La funcion verifica el Bearer mediante Auth.getUser y vuelve a autenticar la
-# clave actual. No usa service_role ni confia en el rol declarado por el cliente.
+# clave actual. Las RPC de gestion usan la clave de servidor solo despues de
+# verificar identidad; no se confia en el rol declarado por el cliente.
 [functions.seguridad-cuenta]
 verify_jwt = false
