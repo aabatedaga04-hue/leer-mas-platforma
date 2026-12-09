@@ -28,3 +28,14 @@ Base y Auth son dos servicios: un fallo de bloqueo posterior al commit no se pre
 - `deno check --no-lock` correcto. Lint/build y GitHub se comprueban al publicar la revisión. Permanecen los avisos previos de Contenido y tamaño de bundle.
 
 La configuración de retorno/bandera del cambio de correo sigue pendiente: el complemento no edita Auth/secretos y la CLI instalada no tiene sesión. No se leyó ni solicitó un token personal. SMTP/remitente/idioma y alojamiento siguen pospuestos. La extensión administrativa debe revisarse junto a CU16 antes del merge y probarse manualmente como parte de la versión candidata.
+
+## Registro de publicación
+
+- Fuente `a5ad60d56f5cca484bb46b79e15c53b38aa386ea`. Migración `20261209125344`, `cu02_resolucion_administrativa_gestion`, el 9 de diciembre a las 09:53:44 de Argentina, en `oggoveqjdwaqpufnyntd`. Solo agrega las dos funciones de esta etapa. El lote comprobó ausencia de las funciones y huellas de las dependencias para abortar ante cambios concurrentes.
+- `resolver-gestion-cuenta` versión 1 ACTIVE. Se recuperaron y compararon ambos archivos con la fuente publicada, normalizando finales de línea. Las otras Edge Functions no se desplegaron ni modificaron.
+- Listado denegado a anon; authenticated puede invocarlo pero la base exige administrador activo. Resolución denegada a anon/authenticated y concedida únicamente a service_role; sin UPDATE directo del navegador a la cola. Una consulta SQL remota de solo lectura reconoció un administrador activo y confirmó el formato del listado. No se utilizó una sesión ni contraseña real de ese administrador.
+- Nueve comprobaciones HTTP reales de rechazo/preflight aprobadas: OPTIONS 200, método incorrecto 405, sesión ausente/JWT inválido 401, origen ajeno 403, confirmación ausente/cuerpo excesivo 400 y ambas RPC denegadas a anon con `42501`. No invocaron una resolución autorizada ni bloquearon cuentas reales.
+- Permanecen cuatro cuentas activas, una pendiente y la cola vacía. Se conservaron las huellas de alta CU01, administración de altas CU16, registro de préstamos, helper de obligaciones y creación de solicitudes CU02.
+- Asesor de seguridad completado: los avisos anon permanecen en 13 y los autenticados pasan de 22 a 23 por el nuevo listado administrativo SECURITY DEFINER, protegido por `fn_es_administrador()`. La resolución privilegiada no es invocable por esos roles. No hay tablas nuevas ni cambios de RLS; permanece el aviso anterior de protección de contraseñas filtradas. Véase [0029](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable).
+
+Estas comprobaciones no sustituyen la aceptación manual pendiente ni constituyen una prueba de bloqueo real de Auth, que se reserva para cuentas de prueba al final. El PR continúa separado de `main`.
