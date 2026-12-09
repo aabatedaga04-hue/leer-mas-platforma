@@ -47,3 +47,35 @@ test('CU02 callback distingue primera confirmacion de ambas casillas y consulta 
   cliente.auth.getUser=mock.fn(async () => ({data:{user:{email:'nuevo@ejemplo.com'}}}))
   assert.deepEqual(await api.consultarCorreoVigente(),{pendiente:false,email:'nuevo@ejemplo.com'})
 })
+
+test('CU02 callback rechaza tipos contradictorios y credenciales duplicadas o vacias',() => {
+  for (const ubicacion of [
+    {search:'?token_hash=ficticio&type=email_change',hash:'#type=recovery'},
+    {search:'?token_hash=ficticio&type=email_change&type=email',hash:''},
+    {search:'?token_hash=uno&token_hash=dos&type=email_change',hash:''},
+    {search:'?token_hash=&type=email_change',hash:''},
+    {search:'?token_hash=ficticio&type=',hash:''},
+  ]) assert.match(api.leerConfirmacionCambioCorreo(ubicacion).error,/no corresponde/)
+  assert.match(api.leerConfirmacionCambioCorreo({search:'?error=&error_description=mensaje+ajeno'}).error,/no es válido/)
+  assert.deepEqual(api.leerConfirmacionCambioCorreo({hash:'#type=email_change'}),{tokenHash:null,error:null})
+})
+
+test('CU02 callback traduce fallos temporales sin indicar que el enlace necesariamente vencio',async () => {
+  cliente.auth.verifyOtp=mock.fn(async()=>{throw new Error('Failed to fetch')})
+  await assert.rejects(api.confirmarCambioCorreo('ficticio'),{code:'conexion_confirmacion'})
+  cliente.auth.verifyOtp=mock.fn(async()=>({error:{status:503,message:'Internal provider error'}}))
+  await assert.rejects(api.confirmarCambioCorreo('ficticio'),{code:'conexion_confirmacion'})
+  cliente.auth.getUser=mock.fn(async()=>{throw new Error('Failed to fetch')})
+  await assert.rejects(api.consultarCorreoVigente(),/No pudimos consultar tu correo/)
+  cliente.auth.getUser=mock.fn(async()=>({error:{status:503,message:'Internal provider error'}}))
+  await assert.rejects(api.consultarCorreoVigente(),/No pudimos consultar tu correo/)
+})
+
+test('CU02 callback distingue token consumido de fallo posterior al consultar correo',async()=>{
+  cliente.auth.getUser=mock.fn(async()=>{throw new Error('Failed to fetch')})
+  await assert.rejects(api.confirmarCambioCorreo('ficticio'),{code:'consulta_posterior'})
+  assert.equal(cliente.auth.verifyOtp.mock.callCount(),1)
+  cliente.auth.getUser=mock.fn(async()=>({data:{user:{email:'nuevo@ejemplo.com'}}}))
+  assert.deepEqual(await api.consultarCorreoVigente(),{email:'nuevo@ejemplo.com',pendiente:false})
+  assert.equal(cliente.auth.verifyOtp.mock.callCount(),1)
+})

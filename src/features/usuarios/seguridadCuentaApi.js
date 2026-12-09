@@ -42,32 +42,52 @@ export async function cambiarCredenciales(datos) {
   return resultado.data
 }
 
-export function leerConfirmacionCambioCorreo(ubicacion) {
-  const consulta = new URLSearchParams(ubicacion.search)
-  const fragmento = new URLSearchParams(ubicacion.hash.replace(/^#/, ''))
-  if (consulta.get('error') || fragmento.get('error') || consulta.get('error_code') || fragmento.get('error_code')) {
+export function leerConfirmacionCambioCorreo({ search = '', hash = '' } = {}) {
+  const consulta = new URLSearchParams(search)
+  const fragmento = new URLSearchParams(hash.replace(/^#/, ''))
+  if (consulta.has('error') || fragmento.has('error') || consulta.has('error_code') || fragmento.has('error_code')) {
     return { tokenHash: null, error: 'El enlace no es válido, ya fue utilizado o venció. Podés solicitar otro cambio desde Mi perfil.' }
   }
-  const tokenHash = consulta.get('token_hash')
-  const tipo = consulta.get('type') || fragmento.get('type')
-  if ((tokenHash && tipo !== 'email_change') || (tipo && tipo !== 'email_change')) {
+  const hashes = consulta.getAll('token_hash')
+  const tipos = [...consulta.getAll('type'), ...fragmento.getAll('type')]
+  const tokenHash = hashes[0] ?? null
+  if (tipos.some((tipo) => tipo !== 'email_change') || (tokenHash && !tipos.length)
+      || hashes.length > 1 || (hashes.length && (!tokenHash || tokenHash.trim() !== tokenHash || tokenHash.length > 2048))) {
     return { tokenHash: null, error: 'Este enlace no corresponde a un cambio de correo.' }
   }
   return { tokenHash, error: null }
 }
 
+function falloTemporalAuth(error) {
+  return Number(error?.status) >= 500 || Number(error?.status) === 429 || error?.name === 'AuthRetryableFetchError'
+}
+
 export async function confirmarCambioCorreo(tokenHash) {
   if (!tokenHash || typeof tokenHash !== 'string') throw new AuthError('El enlace no contiene una confirmación válida.')
-  const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email_change' })
+  let respuesta
+  try { respuesta = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email_change' }) } catch {
+    throw new AuthError('No pudimos comprobar la confirmación. Revisá tu conexión antes de reintentar.', { code: 'conexion_confirmacion' })
+  }
+  const { data, error } = respuesta
+  if (error && falloTemporalAuth(error)) {
+    throw new AuthError('El servicio no pudo comprobar la confirmación. Esperá un momento antes de reintentar.', { code: 'conexion_confirmacion' })
+  }
   if (error) throw new AuthError('No pudimos confirmar el cambio. El enlace puede haber vencido o ya fue utilizado.')
   // Con confirmacion segura de ambas direcciones el primer enlace puede no
   // entregar sesion. Esto nunca se anuncia como un correo ya reemplazado.
   if (!data?.user) return { pendiente: true, email: null }
-  return consultarCorreoVigente()
+  try { return await consultarCorreoVigente() } catch {
+    throw new AuthError('La confirmación fue procesada, pero no pudimos consultar el correo vigente. Volvé a consultarlo sin utilizar nuevamente el enlace.', { code: 'consulta_posterior' })
+  }
 }
 
 export async function consultarCorreoVigente() {
-  const { data, error } = await supabase.auth.getUser()
+  let respuesta
+  try { respuesta = await supabase.auth.getUser() } catch {
+    throw new AuthError('No pudimos consultar tu correo vigente. Revisá la conexión e intentá nuevamente.')
+  }
+  const { data, error } = respuesta
+  if (falloTemporalAuth(error)) throw new AuthError('No pudimos consultar tu correo vigente. Esperá un momento e intentá nuevamente.')
   if (error || !data?.user?.email) throw new AuthError('Ingresá nuevamente para consultar tu correo vigente.')
   return { email: data.user.email, pendiente: Boolean(data.user.new_email) }
 }
