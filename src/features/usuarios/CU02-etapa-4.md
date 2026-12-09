@@ -2,7 +2,7 @@
 
 Implementación del 8 de diciembre de 2026. Completa el desarrollo de A4/A5 de `CU1-5.pdf`, las recomendaciones editoriales y los datos profesionales del perfil único Lector-Escritor. Mantiene la rama `feature/cu02-gestion-perfil` y el PR #8 separados de `main`; no sustituye las funciones ni las pantallas administrativas de CU16.
 
-La actualización con `main`, las comprobaciones posteriores y el acuerdo de realizar las pruebas manuales al final están registrados en `CU02-cierre.md`. El contrato de entrega al responsable de CU16 se detalla en `CU02-contrato-CU16.md`.
+La actualización con `main`, las comprobaciones posteriores y el acuerdo de realizar las pruebas manuales al final están registrados en `CU02-cierre.md`. El contrato de entrega al responsable de CU16 se detalla en `CU02-contrato-CU16.md`; su extensión propia de resolución se desarrolla en `CU02-etapa-5.md`, que actualiza el pendiente administrativo de esta etapa.
 
 ## Comportamiento
 

@@ -6,3 +6,7 @@ verify_jwt = false
 # verificar identidad; no se confia en el rol declarado por el cliente.
 [functions.seguridad-cuenta]
 verify_jwt = false
+
+# Auth.getUser y estado/rol real de Administracion se verifican en el cuerpo.
+[functions.resolver-gestion-cuenta]
+verify_jwt = false

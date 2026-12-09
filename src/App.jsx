@@ -30,6 +30,7 @@ import RestablecerContrasena from './features/usuarios/RestablecerContrasena'
 import RutaProtegida from './features/usuarios/RutaProtegida'
 import VerificarCorreo from './features/usuarios/VerificarCorreo'
 import VistaPreviaPerfil from './features/usuarios/VistaPreviaPerfil'
+import SolicitudesGestionCuenta from './features/usuarios/SolicitudesGestionCuenta'
 import { useAuth } from './features/usuarios/useAuth'
 
 const CLASES_FOCO =
@@ -128,6 +129,9 @@ function AppContent() {
                 Solicitudes
               </NavLink>
             )}
+            {estaActivo && perfil?.tipo_usuario === 'administrador' && (
+              <NavLink to="/gestion-cuentas" className={clasesNav}>Gestión de cuentas</NavLink>
+            )}
           </nav>
         )}
 
@@ -150,6 +154,7 @@ function AppContent() {
             <Route path="/estado-solicitud" element={<EstadoSolicitud />} />
             <Route path="/mi-perfil" element={<RutaProtegida roles={['lector_escritor', 'biblioteca', 'editorial']}><MiPerfil /></RutaProtegida>} />
             <Route path="/perfil/:idUsuario" element={<VerPerfilPublico />} />
+            <Route path="/gestion-cuentas" element={<RutaProtegida roles={['administrador']}><SolicitudesGestionCuenta /></RutaProtegida>} />
             {import.meta.env.DEV && <Route path="/vista-previa-cu02" element={<VistaPreviaPerfil />} />}
             <Route path="/terminos" element={<DocumentoLegalMvp tipo="terminos" />} />
             <Route path="/privacidad" element={<DocumentoLegalMvp tipo="privacidad" />} />

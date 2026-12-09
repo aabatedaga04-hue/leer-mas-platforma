@@ -27,7 +27,7 @@ Después se habilita únicamente `CU02_CAMBIO_CORREO_HABILITADO=true` en el ento
 
 CU16 fue incorporado a `main` por el módulo Bibliotecas del Integrante 3. Su pantalla `/solicitudes-rol` y sus dos RPC procesan altas en `solicitud_rol`; no procesan automáticamente la nueva `solicitud_gestion_cuenta`.
 
-El punto de entrega de CU02 es el pedido pendiente con los datos verificados vigentes, como establecen A4 y A5.4.b. La extensión de resolución corresponde al responsable de CU16, salvo acuerdo explícito de reparto. No se modifica su pantalla o sus RPC para asumir ese trabajo sin coordinación. El contrato de integración está en `CU02-contrato-CU16.md`.
+El punto de entrega de CU02 es el pedido pendiente con los datos verificados vigentes, como establecen A4 y A5.4.b. Con la continuación pedida se preparó una extensión propia en Usuarios, `/gestion-cuentas`, y dos RPC con prefijo CU02, sin modificar la pantalla ni las RPC de altas. Su revisión se coordina con el responsable de CU16 antes del merge. El contrato está en `CU02-contrato-CU16.md` y su implementación en `CU02-etapa-5.md`. Se aprueban 153 pruebas de Usuarios/integración más cinco de Bibliotecas; el recorrido manual sigue pendiente.
 
 ## Pruebas manuales finales — todas pendientes
 
@@ -48,6 +48,6 @@ Realizarlas sobre el mismo commit que se propone integrar, con cuentas dedicadas
 | Solicitud de baja institucional | Con obligaciones se rechaza; sin ellas queda pendiente y la cuenta conserva su estado activo. |
 | Baja personal de cuenta de prueba | Préstamo abierto o sanción bloquean la baja; sin obligaciones exige identidad y confirmación, oculta perfil, impide ingreso y conserva historial. Segunda sesión preparada previamente deja de renovarse. |
 | Administración y autoría compartida | Las rutas de listas, autor, préstamos, ejemplares, métricas y altas CU16 continúan disponibles para sus actores y protegidas frente a roles ajenos. |
-| Resolución de solicitudes CU02 en CU16 | Cuando el consumidor esté disponible: aprobación/rechazo, revalidación de CUIT u obligaciones, notificación y consulta posterior del estado. No se marca aprobado solo por haber enviado un pedido. |
+| Resolución de solicitudes CU02 | En `/gestion-cuentas`: aprobación/rechazo, revalidación de CUIT u obligaciones, notificación y consulta posterior del estado. Verificar resultado parcial y reintento del bloqueo de Auth. No se marca aprobado solo por haber enviado un pedido. |
 
 Si falla una comprobación se corrige en la rama de CU02, se repiten los controles afectados y se vuelve a probar la versión candidata. Si `main` avanza con cambios relevantes, se actualiza la rama y se valida de nuevo. Solo después de la aceptación manual y la revisión del equipo se integra el PR #8. No se ejecuta un merge automático por haber pasado CI.

@@ -1,6 +1,6 @@
 # CU02 — Contrato de solicitudes para CU16
 
-Entrega técnica del 9 de diciembre de 2026 al responsable de Administración/Bibliotecas. Esta guía describe objetos ya publicados por CU02 y las condiciones que debe satisfacer su consumidor; no declara implementado el consumidor administrativo.
+Entrega técnica del 9 de diciembre de 2026 al responsable de Administración/Bibliotecas. La extensión propia de resolución ya está preparada en Usuarios, como se describe en `CU02-etapa-5.md`, para revisión conjunta. No reemplaza las pantallas ni las RPC de altas de CU16.
 
 ## Contrato existente
 
@@ -29,7 +29,7 @@ RLS permite SELECT al titular o administrador validado por `fn_es_administrador(
 1. Autorizar a un administrador activo consultando el estado real de la cuenta; no confiar en metadatos editables, rol ni ID enviados por el cliente. La cola es privada.
 2. Distinguir visualmente altas, cambios de datos y bajas; mostrar los valores actuales y solicitados. Conservar la pantalla/RPC de altas CU16 existente.
 3. Al resolver, bloquear primero la cuenta de la institución y luego el pedido, volver a comprobar que continúa pendiente y revalidar el estado de la institución. Este orden coincide con las operaciones de creación de CU02. Impedir dobles resoluciones o cambios de destinatario.
-4. Para modificación: comprobar que los datos verificados no cambiaron desde la solicitud; revalidar formato y unicidad central del CUIT al aprobar. Actualizar `biblioteca.nombre/cuit` o `editorial.razon_social/cuit`, conservando el nombre de fantasía y los identificadores/historial. Respetar los triggers existentes de `cuit_institucional`; un conflicto revierte toda la resolución.
+4. Para modificación: comprobar que los datos verificados no cambiaron desde la solicitud; revalidar formato y unicidad central del CUIT al aprobar. Actualizar `biblioteca.nombre/cuit` o `editorial.razon_social/cuit`, conservando el nombre de fantasía y los identificadores/historial. Mantener la reserva `cuit_institucional` en la misma transacción: CU01 la crea al alta, no la actualiza mediante un trigger al editar. Un conflicto revierte toda la resolución.
 5. Para baja: comprobar nuevamente préstamos sin cerrar y sanciones vigentes después de adquirir el bloqueo; no basta la comprobación realizada al enviar el pedido. `fn_cu02_obligaciones_internas(uuid)` es un helper interno VOLATILE, sin ejecución del cliente. Con obligaciones nuevas la aprobación no debe dar de baja la cuenta. Ocultar el perfil y conservar relaciones históricas; gestionar el cierre de sesiones por los mecanismos soportados de Auth y comunicar resultados parciales sin borrar `auth.users` ni manipular tablas internas de sesiones por SQL.
 6. Guardar el cambio y la resolución (estado, fecha, administrador y comentario) en una operación transaccional. Un rechazo conserva los datos/estado de la institución. Notificar al solicitante tanto aprobación como rechazo. El formulario de CU02 mostrará el comentario al consultar.
 7. No reutilizar `fn_cu02_desactivar_personal`: esa RPC solo admite Lector-Escritor y supone reautenticación del titular. Tampoco llamar `fn_resolver_solicitud_rol` con IDs de la nueva cola.
