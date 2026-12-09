@@ -27,7 +27,7 @@ Base y Auth son dos servicios: un fallo de bloqueo posterior al commit no se pre
 - Chromium aislado, con todas las solicitudes Supabase interceptadas: acceso de lector denegado sin consultar la cola; acceso administrativo; carga/error/reintento; aprobar/rechazar; descarte; error conservando comentario; baja parcial y reintento; filtros y vista móvil sin desborde ni errores React. No se resolvieron pedidos ni se bloquearon cuentas reales.
 - `deno check --no-lock` correcto. Lint/build y GitHub se comprueban al publicar la revisión. Permanecen los avisos previos de Contenido y tamaño de bundle.
 
-La configuración de retorno/bandera del cambio de correo sigue pendiente: el complemento no edita Auth/secretos y la CLI instalada no tiene sesión. No se leyó ni solicitó un token personal. SMTP/remitente/idioma y alojamiento siguen pospuestos. La extensión administrativa debe revisarse junto a CU16 antes del merge y probarse manualmente como parte de la versión candidata.
+La configuración de correo pendiente en esta etapa quedó completada y verificada en `CU02-etapa-6.md`, mediante el panel con la sesión existente de Franco. No se leyó ni solicitó un token personal. SMTP/remitente/idioma y alojamiento siguen pospuestos. La extensión administrativa debe revisarse junto a CU16 antes del merge y probarse manualmente como parte de la versión candidata.
 
 ## Registro de publicación
 

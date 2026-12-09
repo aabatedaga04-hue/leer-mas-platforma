@@ -2,6 +2,8 @@
 
 Implementación del 7 de diciembre de 2026, basada en A1/A2 de `CU1-5.pdf` y la validación reforzada de `FD - 01a03.pdf`. Se conserva la decisión posterior del usuario de un perfil único Lector-Escritor: no se implementa el alta/baja de roles personales independientes de la especificación antigua.
 
+Actualización vigente: el cambio de correo ya está configurado y habilitado en leer-mas-db, como se registra en `CU02-etapa-6.md`. Los estados de despliegue/desactivación descritos abajo corresponden al momento inicial de esta etapa; las pruebas manuales continúan pendientes.
+
 ## Comportamiento y límites
 
 `Mi perfil` muestra el correo de acceso y la contraseña protegida en Acceso y seguridad. Cada lápiz abre únicamente su operación. Se verifican contraseña nueva/confirmación y requisitos en español; ante un rechazo se conserva el borrador y se vacía la clave actual. Cancelar pide confirmar si hay cambios. La misma confirmación se agregó al perfil público; los diálogos nativos contienen el foco y permiten volver con Escape.
