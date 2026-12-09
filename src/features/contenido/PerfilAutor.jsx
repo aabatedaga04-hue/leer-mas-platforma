@@ -9,8 +9,10 @@
  *                          escritos). Se identifica por su id. La base solo
  *                          tiene su apodo: no se muestra foto ni biografía.
  *
- * Fuera de alcance por ahora (ver los TODO junto a las métricas): seguir al
- * autor, compartir en redes, premios y contacto profesional.
+ * Seguir al autor: BotonSeguir (tabla seguimiento_autor), para los dos tipos.
+ *
+ * Fuera de alcance por ahora (ver los TODO junto a las métricas): compartir en
+ * redes, premios y contacto profesional.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -24,6 +26,7 @@ import {
   obtenerObrasDeAutorDePlataforma,
   valoracionPromedio,
 } from './autoresApi'
+import BotonSeguir from './BotonSeguir'
 import { Estrellas, PortadaObra } from './piezasObra'
 import { WikipediaNoDisponible, buscarAutorEnWikipedia } from '../../services/wikipediaAutoresApi'
 
@@ -175,9 +178,6 @@ function PanelMetricas({ obras }) {
 }
 
 // TODO(fuera de alcance), qué schema haría falta para cada acción:
-//   - Seguir: tabla seguimiento_autor (id_seguidor uuid -> usuario, más
-//     id_autor uuid para autores de la plataforma o autor_texto para autores
-//     de libros; PK compuesta) con RLS de escritura propia.
 //   - Compartir en red social: no requiere schema; falta definir qué redes y
 //     el texto. Hoy solo está "Copiar enlace".
 //   - Premios: tabla premio_autor (id, autor_texto o id_autor, nombre, anio,
@@ -454,7 +454,7 @@ export default function PerfilAutor() {
       }
       const obrasDelAutor = await obtenerObrasDeAutorDePlataforma(datos.id, { signal })
       if (signal.aborted) return
-      setAutor({ nombre: datos.apodo })
+      setAutor({ nombre: datos.apodo, id: datos.id })
       setObras(obrasDelAutor)
       setEstado('listo')
     }
@@ -569,7 +569,17 @@ export default function PerfilAutor() {
             </p>
             <h1 className="mt-1 font-serif text-3xl leading-tight text-(--color-brand-cream)">{autor.nombre}</h1>
           </div>
-          <CopiarEnlace />
+          <div className="flex flex-wrap items-start gap-3">
+            <BotonSeguir
+              autor={
+                esAutorDeLibros
+                  ? { tipo: 'libro', nombre: autor.nombre, wikidataId }
+                  : { tipo: 'plataforma', id: autor.id }
+              }
+              nombreVisible={autor.nombre}
+            />
+            <CopiarEnlace />
+          </div>
         </div>
 
         {/* Foto y descripción solo para autores de libros (Wikipedia). De los

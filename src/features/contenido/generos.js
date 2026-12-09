@@ -204,6 +204,8 @@ export function generoDesdeCategorias(categorias) {
  *                Google clasifica con BISAC
  *   equivalentes valores de obra.genero que cuentan como ese género. Son los
  *                que produce traducirCategoria, más los cargados a mano.
+ *                resolverFiltroGenero les suma la etiqueta, que es lo que
+ *                guardan los escritos publicados en LEER+.
  */
 export const GENEROS_FILTRO = [
   { etiqueta: 'Novela y ficción', subject: 'fiction', equivalentes: ['Ficción', 'Novela', 'Literatura'] },
@@ -252,5 +254,8 @@ export function resolverFiltroGenero(valor) {
   const filtro =
     GENEROS_FILTRO.find((g) => normalizar(g.etiqueta) === buscado) ??
     GENEROS_FILTRO.find((g) => g.equivalentes.some((e) => normalizar(e) === buscado))
-  return filtro ?? { etiqueta: valor, subject: null, equivalentes: [valor] }
+  if (!filtro) return { etiqueta: valor, subject: null, equivalentes: [valor] }
+  // La etiqueta también cuenta: los escritos de la comunidad se guardan con
+  // ella ("Novela y ficción"), porque el formulario usa esta misma lista.
+  return { ...filtro, equivalentes: [filtro.etiqueta, ...filtro.equivalentes] }
 }
