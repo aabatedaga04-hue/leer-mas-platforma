@@ -79,18 +79,47 @@ const MATERIAS = {
   'latin american fiction': 'Ficción',
   'short stories': 'Cuento',
   'detective and mystery stories': 'Policial',
+  mystery: 'Policial',
   'science fiction': 'Ciencia ficción',
   'historical fiction': 'Novela histórica',
   'love stories': 'Novela romántica',
+  romance: 'Novela romántica',
+  fantasy: 'Fantasía',
+  'fantasy fiction': 'Fantasía',
+  horror: 'Terror',
+  'horror tales': 'Terror',
+  'magic realism': 'Realismo mágico',
+  'psychological fiction': 'Novela psicológica',
+  essays: 'Ensayo',
   'cuentos argentinos': 'Cuento',
   'cuentos espanoles': 'Cuento',
   'novela argentina': 'Novela',
   'novela espanola': 'Novela',
   ensayo: 'Ensayo',
+  'realismo magico': 'Realismo mágico',
+  'novela psicologica': 'Novela psicológica',
   novela: 'Novela',
   cuento: 'Cuento',
   poesia: 'Poesía',
   teatro: 'Teatro',
+}
+
+/**
+ * Subcategorías BISAC de "Fiction": "Fiction / Science Fiction / General" es
+ * ciencia ficción, no ficción a secas. Las que no están (Literary, General)
+ * se quedan en "Ficción".
+ */
+const SUBGENEROS_FICCION = {
+  'science fiction': 'Ciencia ficción',
+  fantasy: 'Fantasía',
+  horror: 'Terror',
+  'mystery & detective': 'Policial',
+  thrillers: 'Policial',
+  romance: 'Novela romántica',
+  historical: 'Novela histórica',
+  'magical realism': 'Realismo mágico',
+  psychological: 'Novela psicológica',
+  'short stories': 'Cuento',
 }
 
 /**
@@ -102,6 +131,13 @@ const MATERIAS = {
 const PALABRAS_CLAVE = [
   [/ciencia ficcion|science fiction/, 'Ciencia ficción'],
   [/historical fiction|novela historica/, 'Novela histórica'],
+  [/realismo magico|magic(al)? realism/, 'Realismo mágico'],
+  [/psychological fiction|novela psicologica/, 'Novela psicológica'],
+  [/fantas/, 'Fantasía'],
+  [/horror|terror/, 'Terror'],
+  [/mystery|detective|policial/, 'Policial'],
+  [/romance|love stor|novela romantica/, 'Novela romántica'],
+  [/essays?\b|ensayos?\b/, 'Ensayo'],
   [/short stor|cuentos?\b/, 'Cuento'],
   [/poetry|poesia/, 'Poesía'],
   [/drama|teatro/, 'Teatro'],
@@ -131,8 +167,17 @@ export function traducirCategoria(categoria) {
 
   // "Juvenile Fiction / Fantasy & Magic" -> se usa el nivel principal.
   // Se descarta lo que va entre paréntesis: "Italian drama (Comedy)".
-  const principal = normalizar(String(categoria).split('/')[0].replace(/\(.*?\)/g, ''))
+  const niveles = String(categoria)
+    .split('/')
+    .map((nivel) => normalizar(nivel.replace(/\(.*?\)/g, '')))
+  const principal = niveles[0]
   if (!principal) return null
+
+  // En "Fiction" manda el segundo nivel, si es un subgénero conocido.
+  if (principal === 'fiction' && niveles[1]) {
+    const subgenero = Object.entries(SUBGENEROS_FICCION).find(([clave]) => niveles[1].startsWith(clave))
+    if (subgenero) return subgenero[1]
+  }
 
   const exacta = BISAC[principal] ?? MATERIAS[principal]
   if (exacta) return exacta
@@ -148,4 +193,64 @@ export function generoDesdeCategorias(categorias) {
     if (traducida) return traducida
   }
   return null
+}
+
+/**
+ * Géneros del filtro del catálogo: lista fija, haya o no obras guardadas de
+ * cada uno, para poder explorar más allá de lo ya catalogado.
+ *
+ *   etiqueta     lo que se ve en el selector y viaja en ?genero=
+ *   subject      término para Google Books (q=subject:"…"), en inglés porque
+ *                Google clasifica con BISAC
+ *   equivalentes valores de obra.genero que cuentan como ese género. Son los
+ *                que produce traducirCategoria, más los cargados a mano.
+ */
+export const GENEROS_FILTRO = [
+  { etiqueta: 'Novela y ficción', subject: 'fiction', equivalentes: ['Ficción', 'Novela', 'Literatura'] },
+  { etiqueta: 'Cuento', subject: 'short stories', equivalentes: ['Cuento'] },
+  { etiqueta: 'Poesía', subject: 'poetry', equivalentes: ['Poesía'] },
+  { etiqueta: 'Teatro', subject: 'drama', equivalentes: ['Teatro'] },
+  { etiqueta: 'Ciencia ficción', subject: 'science fiction', equivalentes: ['Ciencia ficción'] },
+  { etiqueta: 'Fantasía', subject: 'fantasy', equivalentes: ['Fantasía'] },
+  { etiqueta: 'Policial y misterio', subject: 'mystery', equivalentes: ['Policial'] },
+  { etiqueta: 'Terror', subject: 'horror', equivalentes: ['Terror'] },
+  { etiqueta: 'Novela histórica', subject: 'historical fiction', equivalentes: ['Novela histórica'] },
+  { etiqueta: 'Novela romántica', subject: 'romance', equivalentes: ['Novela romántica'] },
+  { etiqueta: 'Realismo mágico', subject: 'magic realism', equivalentes: ['Realismo mágico'] },
+  { etiqueta: 'Novela psicológica', subject: 'psychological fiction', equivalentes: ['Novela psicológica'] },
+  { etiqueta: 'Literatura infantil', subject: 'juvenile fiction', equivalentes: ['Literatura infantil y juvenil'] },
+  { etiqueta: 'Ficción juvenil', subject: 'young adult fiction', equivalentes: ['Ficción juvenil'] },
+  {
+    etiqueta: 'Historieta y novela gráfica',
+    subject: 'comics & graphic novels',
+    equivalentes: ['Historieta y novela gráfica'],
+  },
+  { etiqueta: 'Ensayo', subject: 'essays', equivalentes: ['Ensayo'] },
+  { etiqueta: 'Biografía', subject: 'biography & autobiography', equivalentes: ['Biografía'] },
+  { etiqueta: 'Historia', subject: 'history', equivalentes: ['Historia'] },
+  { etiqueta: 'Filosofía', subject: 'philosophy', equivalentes: ['Filosofía'] },
+  { etiqueta: 'Ciencia', subject: 'science', equivalentes: ['Ciencia'] },
+  { etiqueta: 'Psicología', subject: 'psychology', equivalentes: ['Psicología'] },
+  { etiqueta: 'Crítica literaria', subject: 'literary criticism', equivalentes: ['Crítica literaria'] },
+  { etiqueta: 'Autoayuda', subject: 'self-help', equivalentes: ['Autoayuda'] },
+  { etiqueta: 'Humor', subject: 'humor', equivalentes: ['Humor'] },
+  { etiqueta: 'Viajes', subject: 'travel', equivalentes: ['Viajes'] },
+]
+
+/**
+ * Qué significa un ?genero= de la URL.
+ *
+ * Acepta la etiqueta del filtro ("Novela y ficción") o un valor guardado en
+ * obra.genero ("Ficción"), que es lo que manda el enlace de la ficha. Un valor
+ * que no está en la lista filtra solo el catálogo local, sin consultar Google.
+ *
+ * @returns {{etiqueta: string, subject: string|null, equivalentes: string[]}|null}
+ */
+export function resolverFiltroGenero(valor) {
+  if (!valor) return null
+  const buscado = normalizar(valor)
+  const filtro =
+    GENEROS_FILTRO.find((g) => normalizar(g.etiqueta) === buscado) ??
+    GENEROS_FILTRO.find((g) => g.equivalentes.some((e) => normalizar(e) === buscado))
+  return filtro ?? { etiqueta: valor, subject: null, equivalentes: [valor] }
 }

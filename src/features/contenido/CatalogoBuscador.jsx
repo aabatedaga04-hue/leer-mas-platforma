@@ -15,7 +15,7 @@
  * (CU04) recupera la búsqueda anterior.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
@@ -36,10 +36,10 @@ import {
   buscarCatalogadosPorGoogleIds,
   buscarObras,
   catalogarLibro,
-  obtenerGeneros,
   resolverAnioPublicacion,
 } from './catalogoApi'
 import AgregarALista from './AgregarALista'
+import { GENEROS_FILTRO, resolverFiltroGenero } from './generos'
 import { Estrellas, EtiquetaTipo, PortadaObra } from './piezasObra'
 import { useDebounce } from './useDebounce'
 import { buscarVolumenes, esMismaObra } from '../../services/googleBooksApi'
@@ -66,7 +66,37 @@ const SENTIDOS = {
   [ORDEN.CALIFICACION]: { asc: 'de la peor calificada', desc: 'de la mejor calificada' },
 }
 
-const SUGERENCIAS_GOOGLE = 6
+// Libros de Google que se muestran por tanda. Al llegar al final de la lista
+// se suma otra tanda; si no alcanzan los ya traídos, se pide la página
+// siguiente a Google (de a 40, el tope de la API).
+const SUGERENCIAS_POR_TANDA = 12
+const VOLUMENES_POR_PEDIDO = 40
+
+/**
+ * Una página de Google Books, ya lista para el catálogo: sin los libros que ya
+ * están en `libro` (por id exacto) ni los que no tienen portada.
+ * `siguiente` es el startIndex de la página que sigue, o null si no hay más.
+ */
+async function pedirTandaDeGoogle(consulta, desde, signal) {
+  // Sin intitle:/inauthor:: la búsqueda general de Google ya mira título y
+  // autor, y admite mezclarlos ("rayuela cortázar").
+  const { total, resultados } = await buscarVolumenes(consulta, {
+    maxResultados: VOLUMENES_POR_PEDIDO,
+    desde,
+    signal,
+  })
+  const yaCatalogados = await buscarCatalogadosPorGoogleIds(
+    resultados.map((v) => v.googleBooksId),
+    { signal },
+  )
+  const siguiente = resultados.length > 0 && desde + VOLUMENES_POR_PEDIDO < total ? desde + VOLUMENES_POR_PEDIDO : null
+  return {
+    // La portada del resultado ya puede venir prestada de otra edición del
+    // grupo (ver fusionarEdiciones).
+    volumenes: resultados.filter((v) => v.portadaUrl && !yaCatalogados.has(v.googleBooksId)),
+    siguiente,
+  }
+}
 
 const CLASES_FOCO =
   'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--color-brand-cream) focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950'
@@ -110,7 +140,6 @@ export default function CatalogoBuscador() {
   const [textoTipeado, setTextoTipeado] = useState(texto)
   const textoRetrasado = useDebounce(textoTipeado)
 
-  const [generos, setGeneros] = useState([])
   const [resultado, setResultado] = useState({ obras: [], total: 0 })
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
@@ -120,6 +149,12 @@ export default function CatalogoBuscador() {
   const [sugerencias, setSugerencias] = useState([])
   const [cargandoSugerencias, setCargandoSugerencias] = useState(false)
   const [errorSugerencias, setErrorSugerencias] = useState(null)
+  const [limiteSugerencias, setLimiteSugerencias] = useState(SUGERENCIAS_POR_TANDA)
+  // startIndex de la próxima página de Google, o null si no hay más.
+  const [siguienteDesde, setSiguienteDesde] = useState(null)
+  const [cargandoMas, setCargandoMas] = useState(false)
+  // Pedido de "más resultados" en curso: se cancela si cambia la búsqueda.
+  const pedidoMas = useRef(null)
   const [reciencatalogados, setRecienCatalogados] = useState(new Map())
   const [enProceso, setEnProceso] = useState(null)
   const [errorAlta, setErrorAlta] = useState(null)
@@ -162,15 +197,6 @@ export default function CatalogoBuscador() {
   // URL -> texto tipeado, para que "atrás" y "limpiar filtros" se reflejen en los inputs.
   useEffect(() => setTextoTipeado((actual) => (actual === texto ? actual : texto)), [texto])
 
-  // Géneros del filtro. Si falla no rompe la búsqueda: el select queda vacío.
-  useEffect(() => {
-    const controlador = new AbortController()
-    obtenerGeneros({ signal: controlador.signal })
-      .then(setGeneros)
-      .catch(() => setGeneros([]))
-    return () => controlador.abort()
-  }, [])
-
   // ---------- Búsqueda en el catálogo de LEER+ ----------
   useEffect(() => {
     const controlador = new AbortController()
@@ -192,16 +218,26 @@ export default function CatalogoBuscador() {
     return () => controlador.abort()
   }, [texto, genero, tipo, orden, direccion, pagina, intento])
 
-  const hayTermino = Boolean(texto.trim())
-
-  // Google no conoce nuestros géneros ni tiene escritos de la comunidad, así que
-  // esos dos filtros excluyen la fuente externa en lugar de contradecirla.
-  const consultarGoogle = hayTermino && tipo !== TIPO_OBRA.ESCRITO && !genero
+  // El género viaja a Google como subject:"…" (BISAC, en inglés). Así el filtro
+  // sirve también para explorar: sin texto, muestra libros de ese género que
+  // todavía no están en el catálogo. Un género fuera de la lista no tiene
+  // subject y, como los escritos de la comunidad, se queda solo con lo local.
+  const filtroGenero = resolverFiltroGenero(genero)
+  const consultaGoogle =
+    tipo === TIPO_OBRA.ESCRITO || (genero && !filtroGenero?.subject)
+      ? ''
+      : [texto.trim(), filtroGenero ? `subject:"${filtroGenero.subject}"` : ''].filter(Boolean).join(' ')
+  const consultarGoogle = Boolean(consultaGoogle)
 
   // ---------- Sugerencias de Google Books ----------
   // Sin `pagina` en las dependencias: se consulta una vez por término y se
   // muestra al final de la última página de resultados locales.
   useEffect(() => {
+    pedidoMas.current?.abort()
+    setCargandoMas(false)
+    setLimiteSugerencias(SUGERENCIAS_POR_TANDA)
+    setSiguienteDesde(null)
+
     if (!consultarGoogle) {
       setSugerencias([])
       setErrorSugerencias(null)
@@ -212,25 +248,11 @@ export default function CatalogoBuscador() {
     setCargandoSugerencias(true)
     setErrorSugerencias(null)
 
-    // Sin intitle:/inauthor:: la búsqueda general de Google ya mira título y
-    // autor, y admite mezclarlos ("rayuela cortázar").
-    buscarVolumenes(texto.trim(), {
-      maxResultados: SUGERENCIAS_GOOGLE * 3, // margen para descartar los ya catalogados
-      signal: controlador.signal,
-    })
-      .then(async ({ resultados }) => {
+    pedirTandaDeGoogle(consultaGoogle, 0, controlador.signal)
+      .then(({ volumenes, siguiente }) => {
         if (controlador.signal.aborted) return
-
-        // Descarta por id exacto los que ya están en `libro`.
-        const yaCatalogados = await buscarCatalogadosPorGoogleIds(
-          resultados.map((v) => v.googleBooksId),
-          { signal: controlador.signal },
-        )
-        if (controlador.signal.aborted) return
-
-        // Sin portada no aparecen en el catálogo. La portada del resultado ya
-        // puede venir prestada de otra edición del grupo (ver fusionarEdiciones).
-        setSugerencias(resultados.filter((v) => v.portadaUrl && !yaCatalogados.has(v.googleBooksId)))
+        setSugerencias(volumenes)
+        setSiguienteDesde(siguiente)
         setCargandoSugerencias(false)
       })
       .catch((fallo) => {
@@ -241,7 +263,10 @@ export default function CatalogoBuscador() {
       })
 
     return () => controlador.abort()
-  }, [consultarGoogle, texto])
+  }, [consultarGoogle, consultaGoogle])
+
+  // Cancela un "más resultados" pendiente al salir de la página.
+  useEffect(() => () => pedidoMas.current?.abort(), [])
 
   const { obras, total } = resultado
   const totalPaginas = Math.max(1, Math.ceil(total / RESULTADOS_POR_PAGINA))
@@ -262,15 +287,82 @@ export default function CatalogoBuscador() {
                 autor: volumen.autorTexto,
               }),
             ),
-        )
-        .slice(0, SUGERENCIAS_GOOGLE),
+        ),
     [sugerencias, obras],
   )
 
   // Se listan al final de la última página, pero cuentan en el total desde la
   // primera: si no, el recuento cambiaría al pasar de página.
-  const sugerenciasVisibles = esUltimaPagina ? sugerenciasFiltradas : []
-  const totalEncontrado = total + sugerenciasFiltradas.length
+  const sugerenciasVisibles = esUltimaPagina ? sugerenciasFiltradas.slice(0, limiteSugerencias) : []
+  const totalEncontrado = total + Math.min(sugerenciasFiltradas.length, limiteSugerencias)
+  const hayMasSugerencias = sugerenciasFiltradas.length > limiteSugerencias || siguienteDesde !== null
+
+  // Suma una tanda: primero con lo ya traído; si no alcanza, pide la página
+  // siguiente a Google. Los repetidos (otra edición del mismo libro que vino
+  // en otra página) se descartan.
+  const mostrarMasSugerencias = useCallback(() => {
+    if (cargandoSugerencias || cargandoMas) return
+    const objetivo = limiteSugerencias + SUGERENCIAS_POR_TANDA
+    if (sugerenciasFiltradas.length >= objetivo || siguienteDesde === null) {
+      setLimiteSugerencias(objetivo)
+      return
+    }
+
+    const controlador = new AbortController()
+    pedidoMas.current = controlador
+    setCargandoMas(true)
+    pedirTandaDeGoogle(consultaGoogle, siguienteDesde, controlador.signal)
+      .then(({ volumenes, siguiente }) => {
+        if (controlador.signal.aborted) return
+        setSugerencias((previas) => [
+          ...previas,
+          ...volumenes.filter(
+            (nuevo) =>
+              !previas.some(
+                (previo) =>
+                  previo.googleBooksId === nuevo.googleBooksId ||
+                  esMismaObra(
+                    { titulo: previo.titulo, autor: previo.autorTexto },
+                    { titulo: nuevo.titulo, autor: nuevo.autorTexto },
+                  ),
+              ),
+          ),
+        ])
+        setSiguienteDesde(siguiente)
+        setLimiteSugerencias(objetivo)
+        setCargandoMas(false)
+      })
+      .catch((fallo) => {
+        if (fallo.name === 'AbortError') return
+        setErrorSugerencias(fallo)
+        setSiguienteDesde(null)
+        setCargandoMas(false)
+      })
+  }, [
+    cargandoSugerencias,
+    cargandoMas,
+    limiteSugerencias,
+    sugerenciasFiltradas.length,
+    siguienteDesde,
+    consultaGoogle,
+  ])
+
+  // Scroll infinito: cuando el final de la lista entra en pantalla, se suma
+  // otra tanda. El botón queda igual, para teclado y lectores de pantalla.
+  const finDeLista = useRef(null)
+  const puedeMostrarMas = esUltimaPagina && hayMasSugerencias && !cargando
+  useEffect(() => {
+    const marcador = finDeLista.current
+    if (!puedeMostrarMas || !marcador || typeof IntersectionObserver === 'undefined') return
+    const observador = new IntersectionObserver(
+      (entradas) => {
+        if (entradas.some((entrada) => entrada.isIntersecting)) mostrarMasSugerencias()
+      },
+      { rootMargin: '400px 0px' },
+    )
+    observador.observe(marcador)
+    return () => observador.disconnect()
+  }, [puedeMostrarMas, mostrarMasSugerencias])
 
   // Google solo conoce ediciones: el año que trae suele ser el de una
   // reedición. Se muestra mientras tanto y se refina en segundo plano con el
@@ -345,12 +437,8 @@ export default function CatalogoBuscador() {
               value={textoTipeado}
               onChange={(evento) => setTextoTipeado(evento.target.value)}
               placeholder="Ej.: Rayuela, Cortázar o «rayuela cortázar»"
-              aria-describedby="ayuda-texto"
               className={CLASES_CAMPO}
             />
-            <p id="ayuda-texto" className="mt-1 text-xs text-slate-500">
-              Podés combinar palabras del título y del autor. En Escritos, el autor es el apodo en la plataforma.
-            </p>
           </div>
 
           <div>
@@ -359,21 +447,22 @@ export default function CatalogoBuscador() {
             </label>
             <select
               id="filtro-genero"
-              value={genero}
+              value={filtroGenero?.etiqueta ?? ''}
               onChange={(evento) => actualizarFiltro({ genero: evento.target.value })}
-              aria-describedby="ayuda-genero"
               className={CLASES_CAMPO}
             >
               <option value="">Todos los géneros</option>
-              {generos.map((nombre) => (
-                <option key={nombre} value={nombre}>
-                  {nombre}
+              {GENEROS_FILTRO.map(({ etiqueta }) => (
+                <option key={etiqueta} value={etiqueta}>
+                  {etiqueta}
                 </option>
               ))}
+              {/* Un género guardado que no está en la lista (llega desde la
+                  ficha) se agrega para que el selector no quede en blanco. */}
+              {filtroGenero && !filtroGenero.subject && (
+                <option value={filtroGenero.etiqueta}>{filtroGenero.etiqueta}</option>
+              )}
             </select>
-            <p id="ayuda-genero" className="mt-1 text-xs text-slate-500">
-              Filtra solo obras ya catalogadas.
-            </p>
           </div>
 
           <div>
@@ -724,7 +813,21 @@ export default function CatalogoBuscador() {
           </ul>
         )}
 
-        {errorSugerencias && obras.length > 0 && (
+        {puedeMostrarMas && !errorSugerencias && (
+          <div ref={finDeLista} className="flex justify-center pt-4">
+            <button
+              type="button"
+              onClick={mostrarMasSugerencias}
+              disabled={cargandoMas || cargandoSugerencias}
+              className={`inline-flex items-center gap-1.5 rounded-full border border-(--color-brand-secondary) px-4 py-1.5 text-sm text-(--color-brand-cream) transition-colors hover:bg-(--color-brand-secondary)/20 disabled:cursor-wait disabled:opacity-60 ${CLASES_FOCO}`}
+            >
+              {cargandoMas && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
+              {cargandoMas ? 'Buscando más libros…' : 'Mostrar más libros'}
+            </button>
+          </div>
+        )}
+
+        {errorSugerencias && (obras.length > 0 || sugerenciasVisibles.length > 0) && (
           <p className="pt-3 text-sm text-slate-500">
             No se pudieron traer más resultados: {errorSugerencias.message}
           </p>
