@@ -31,6 +31,8 @@ El punto de entrega de CU02 es el pedido pendiente con los datos verificados vig
 
 ## Pruebas manuales finales — todas pendientes
 
+La aceptación comenzó el 10 de diciembre y se registra en `CU02-aceptacion-manual.md`. El usuario autorizó reutilizar el mismo correo y recrear la cuenta entre actores; esa decisión actualiza la restricción anterior de conservar su Biblioteca pendiente. La limpieza de QA se mantiene separada de la baja funcional de CU02 y no modifica cuentas de compañeros.
+
 Realizarlas sobre el mismo commit que se propone integrar, con cuentas dedicadas de prueba y usando los formularios de la aplicación. La Biblioteca pendiente del titular no se convierte, aprueba ni desactiva para facilitar este recorrido. Las contraseñas y enlaces de correo se introducen directamente por el probador; no se guardan en la documentación o el PR.
 
 Precondición detectada por consulta de solo lectura: no existe una Editorial activa en leer-mas-db. Antes de acreditar esa variante debe prepararse su cuenta de prueba mediante el proceso autorizado del equipo. No se modifica el tipo de una cuenta existente para suplirla. La baja real debe ensayarse únicamente con una cuenta de prueba destinada a ese fin, conservando el historial esperado.

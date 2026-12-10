@@ -71,7 +71,7 @@ function literalSparql(texto) {
 
 function armarConsulta(termino) {
   return `
-SELECT ?obra ?titulo ?fecha (GROUP_CONCAT(DISTINCT ?nombreAutor; separator=", ") AS ?autores) (SAMPLE(?codigoIdioma) AS ?idioma) (SAMPLE(?nombreArticulo) AS ?articulo) WHERE {
+SELECT ?obra ?titulo ?fecha (GROUP_CONCAT(DISTINCT ?nombreAutor; separator=", ") AS ?autores) (SAMPLE(?codigoIdioma) AS ?idioma) (SAMPLE(?nombreArticulo) AS ?articulo) (SAMPLE(?original) AS ?tituloOriginal) (SAMPLE(?etiquetaEn) AS ?tituloEn) WHERE {
   SERVICE wikibase:mwapi {
     bd:serviceParam wikibase:api "EntitySearch"; wikibase:endpoint "www.wikidata.org";
                     mwapi:search ${literalSparql(termino)}; mwapi:language "es"; mwapi:limit "7".
@@ -82,6 +82,8 @@ SELECT ?obra ?titulo ?fecha (GROUP_CONCAT(DISTINCT ?nombreAutor; separator=", ")
   ?obra wdt:P577 ?fecha; wdt:P50 ?autor.
   ?autor rdfs:label ?nombreAutor. FILTER(LANG(?nombreAutor) IN ("es", "en"))
   OPTIONAL { ?obra rdfs:label ?titulo. FILTER(LANG(?titulo) = "es") }
+  OPTIONAL { ?obra wdt:P1476 ?original. }
+  OPTIONAL { ?obra rdfs:label ?etiquetaEn. FILTER(LANG(?etiquetaEn) = "en") }
   OPTIONAL { ?obra wdt:P407 ?lengua. ?lengua wdt:P218 ?codigoIdioma. }
   OPTIONAL { ?enlace schema:about ?obra; schema:isPartOf <https://es.wikipedia.org/>; schema:name ?nombreArticulo. }
 }
@@ -113,11 +115,30 @@ function anioDeFecha(fecha) {
  * `idioma` es el idioma original de la obra (código ISO 639-1: 'fr'), o null.
  * `articulo` es el título del artículo en es.wikipedia ("El túnel (novela)"), o null.
  *
- * @returns {Promise<{id: string, anio: string, titulo: string, autor: string, idioma: string|null, articulo: string|null}|null>}
+ * `titulo` es el de la obra en castellano. `tituloOriginal` es el de la
+ * publicación original ("Le Comte de Monte-Cristo") y `tituloEn`, el inglés.
+ * Se acepta la obra si el título pedido coincide con cualquiera de los tres:
+ * así una traducción ("Death in the Andes") encuentra su obra ("Lituma en los
+ * Andes"). La búsqueda de Wikidata ya mira las etiquetas en otros idiomas.
+ *
+ * @returns {Promise<{id: string, anio: string, titulo: string, tituloOriginal: string|null, tituloEn: string|null, autor: string, idioma: string|null, articulo: string|null}|null>}
  */
 export async function buscarObraEnWikidata({ titulo, autor }, { signal } = {}) {
   const termino = terminoDeBusqueda(titulo)
   if (!termino) return null
+
+  // La ficha, las ediciones y el alta preguntan por la misma obra: se guarda
+  // la respuesta (también "no está"). Un fallo de la fuente no se guarda.
+  const clave = `${termino.toLowerCase()}|${(autor ?? '').toLowerCase()}`
+  if (resueltas.has(clave)) return resueltas.get(clave)
+  const resultado = await consultarObra({ titulo, autor }, termino, signal)
+  resueltas.set(clave, resultado)
+  return resultado
+}
+
+const resueltas = new Map()
+
+async function consultarObra({ titulo, autor }, termino, signal) {
 
   const url = new URL(ENDPOINT)
   url.searchParams.set('query', armarConsulta(termino))
@@ -157,6 +178,8 @@ export async function buscarObraEnWikidata({ titulo, autor }, { signal } = {}) {
         id: id.split('/').pop(),
         anio,
         titulo: fila.titulo?.value ?? null,
+        tituloOriginal: fila.tituloOriginal?.value ?? null,
+        tituloEn: fila.tituloEn?.value ?? null,
         autor: fila.autores?.value ?? null,
         idioma: fila.idioma?.value ?? null,
         articulo: fila.articulo?.value ?? null,
@@ -168,7 +191,8 @@ export async function buscarObraEnWikidata({ titulo, autor }, { signal } = {}) {
     // Sin título o autor del lado de Wikidata no hay con qué confirmar: se
     // descarta, porque esMismaObra daría por bueno un autor vacío.
     if (!candidato.titulo || !candidato.autor) continue
-    if (esMismaObra({ titulo, autor }, candidato)) {
+    const titulos = [candidato.titulo, candidato.tituloOriginal, candidato.tituloEn].filter(Boolean)
+    if (titulos.some((delCandidato) => esMismaObra({ titulo, autor }, { titulo: delCandidato, autor: candidato.autor }))) {
       return { ...candidato, anio: String(candidato.anio) }
     }
   }

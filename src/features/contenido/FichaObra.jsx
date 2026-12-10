@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { AlertCircle, ArrowLeft, BookPlus, BookX, Library, Loader2 } from 'lucide-react'
+import { AlertCircle, ArrowLeft, BookPlus, BookX, Library, Loader2, Pencil } from 'lucide-react'
 
 import {
   TIPO_OBRA,
@@ -37,9 +37,11 @@ import {
 import AccionesObra from './AccionesObra'
 import { rutaAutorDeLibro, separarAutores } from './autoresApi'
 import EdicionesObra from './EdicionesObra'
+import { etiquetaTipoEscrito, obtenerDetalleEscrito } from './escritosApi'
+import TextoEscrito from './TextoEscrito'
 import ResenasObras from './ResenasObras'
 import { Estrellas, EtiquetaTipo, PortadaObra, formatearFecha } from './piezasObra'
-import { obtenerVolumenPorId } from '../../services/googleBooksApi'
+import { obtenerVolumenPorId, tituloBaseDeObra } from '../../services/googleBooksApi'
 import { supabase } from '../../supabaseClient'
 
 const CLASES_FOCO =
@@ -102,6 +104,9 @@ export default function FichaObra() {
   const [obra, setObra] = useState(null)
   const [complemento, setComplemento] = useState(null) // datos traídos de la API externa
   const [disponibilidad, setDisponibilidad] = useState(null)
+  // Escrito de la comunidad: texto completo y tipo (null si no aplica o si
+  // las columnas todavía no existen en la base).
+  const [detalleEscrito, setDetalleEscrito] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
   const [noEncontrada, setNoEncontrada] = useState(false)
@@ -185,6 +190,7 @@ export default function FichaObra() {
     setNoEncontrada(false)
     setComplemento(null)
     setDisponibilidad(null)
+    setDetalleEscrito(null)
     setRelacionadas([])
     setRedireccion(null)
 
@@ -220,15 +226,21 @@ export default function FichaObra() {
 
         // Año e idioma originales se refinan aparte, sin bloquear la ficha:
         // mientras tanto se muestran los de la edición que trajo la búsqueda.
+        // Si la edición es una traducción ("Death in the Andes"), el título
+        // pasa a ser el de la obra en castellano, el mismo que se guardaría al
+        // catalogarla. El de la edición se sigue viendo en la lista de ediciones.
         resolverObraOriginal(volumen, { signal })
-          .then(({ anio, idioma }) => {
+          .then(({ anio, idioma, tituloObra }) => {
             if (signal.aborted) return
+            const esTraduccion =
+              tituloObra && tituloBaseDeObra(tituloObra) !== tituloBaseDeObra(volumen.titulo)
             setObra((actual) =>
               actual
                 ? {
                     ...actual,
                     fechaPublicacionOriginal: anio ?? actual.fechaPublicacionOriginal,
                     idioma: idioma ?? actual.idioma,
+                    ...(esTraduccion && { titulo: tituloObra }),
                   }
                 : actual,
             )
@@ -262,6 +274,15 @@ export default function FichaObra() {
       obtenerObrasRelacionadas(datosObra, { signal })
         .then((datos) => !signal.aborted && setRelacionadas(datos))
         .catch(() => setRelacionadas([]))
+
+      if (datosObra.tipo === TIPO_OBRA.ESCRITO) {
+        // TODO(schema): texto y tipo_escrito los agrega
+        // database/escritos_publicacion.sql. Sin esas columnas llega todo en
+        // null y la ficha se ve como antes.
+        obtenerDetalleEscrito(datosObra.id, { signal })
+          .then((detalle) => !signal.aborted && setDetalleEscrito(detalle))
+          .catch(() => {})
+      }
 
       if (datosObra.tipo === TIPO_OBRA.LIBRO) {
         obtenerDisponibilidad(datosObra.id, { signal })
@@ -400,6 +421,7 @@ export default function FichaObra() {
   const esLibro = obra.tipo === TIPO_OBRA.LIBRO
   // Sin id no hay fila en la base: la obra todavía no forma parte del catálogo.
   const estaCatalogada = obra.id !== null
+  const esAutorDelEscrito = obra.tipo === TIPO_OBRA.ESCRITO && Boolean(perfil?.id) && perfil.id === obra.idAutor
 
   return (
     <article className="space-y-8 py-4">
@@ -434,6 +456,8 @@ export default function FichaObra() {
             )}
             {/* Datos de la OBRA. ISBN, editorial y páginas son de cada edición
                 y se ven en la sección Ediciones. */}
+            {/* Solo si la columna existe y el autor eligió un tipo. */}
+            <Dato etiqueta="Tipo de escrito">{etiquetaTipoEscrito(detalleEscrito?.tipoEscrito)}</Dato>
             <Dato etiqueta={esLibro ? 'Idioma original' : 'Idioma'}>
               {nombreDeIdioma(obra.idioma ?? complemento?.idioma)}
             </Dato>
@@ -619,10 +643,36 @@ export default function FichaObra() {
             />
           )}
 
+          {/* ---------- TEXTO DEL ESCRITO ---------- */}
+          {/* El autor lo publicó en LEER+ para que se lea acá. De un libro, en
+              cambio, nunca se expone el texto. */}
+          {obra.tipo === TIPO_OBRA.ESCRITO && (detalleEscrito?.texto || esAutorDelEscrito) && (
+            <section aria-labelledby="titulo-texto" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2
+                  id="titulo-texto"
+                  className="text-sm font-semibold uppercase tracking-wider text-slate-500"
+                >
+                  Texto
+                </h2>
+                {esAutorDelEscrito && (
+                  <Link
+                    to={`/mis-escritos/${obra.id}/editar`}
+                    className={`inline-flex items-center gap-1.5 rounded-full border border-slate-700 px-3 py-1.5 text-xs text-slate-300 transition-colors hover:border-(--color-brand-secondary) hover:text-(--color-brand-cream) ${CLASES_FOCO}`}
+                  >
+                    <Pencil aria-hidden="true" className="size-3.5" />
+                    Editar escrito
+                  </Link>
+                )}
+              </div>
+              {detalleEscrito?.texto && <TextoEscrito key={obra.id} texto={detalleEscrito.texto} />}
+            </section>
+          )}
+
           {/* ---------- FRAGMENTO AUTORIZADO ---------- */}
-          {/* Solo para escritos: de un libro catalogado no tenemos texto propio,
-              y la obra completa nunca se expone acá. */}
-          {obra.tipo === TIPO_OBRA.ESCRITO && (
+          {/* Escritos sin texto completo (los anteriores a la publicación con
+              texto). */}
+          {obra.tipo === TIPO_OBRA.ESCRITO && !detalleEscrito?.texto && (
             <section aria-labelledby="titulo-fragmento">
               <h2
                 id="titulo-fragmento"
@@ -641,21 +691,6 @@ export default function FichaObra() {
               )}
             </section>
           )}
-
-          {/* ---------- RESEÑAS ---------- */}
-          {/* CU07. Siempre presente, incluso sin reseñas o en una obra no
-              catalogada (reseñarla la cataloga). El key lo remonta al cambiar
-              de obra, para no mezclar estado entre fichas. */}
-          <ResenasObras
-            key={obra.id ?? obra.googleBooksId}
-            obra={obra}
-            perfil={perfil}
-            haySesion={haySesion}
-            onPromedioCambiado={actualizarPromedio}
-            onCatalogar={estaCatalogada ? undefined : catalogarDesdeFicha}
-            onCatalogadaConResena={irAObraResenada}
-            avisoInicial={estaCatalogada ? (ubicacion.state?.avisoResena ?? '') : ''}
-          />
 
           {/* ---------- MÁS DEL AUTOR ---------- */}
           {/* Se arman con el catálogo y se completan con obras de afuera, así la
@@ -706,6 +741,21 @@ export default function FichaObra() {
               )}
             </section>
           )}
+
+          {/* ---------- RESEÑAS ---------- */}
+          {/* CU07. Siempre presente, incluso sin reseñas o en una obra no
+              catalogada (reseñarla la cataloga). El key lo remonta al cambiar
+              de obra, para no mezclar estado entre fichas. */}
+          <ResenasObras
+            key={obra.id ?? obra.googleBooksId}
+            obra={obra}
+            perfil={perfil}
+            haySesion={haySesion}
+            onPromedioCambiado={actualizarPromedio}
+            onCatalogar={estaCatalogada ? undefined : catalogarDesdeFicha}
+            onCatalogadaConResena={irAObraResenada}
+            avisoInicial={estaCatalogada ? (ubicacion.state?.avisoResena ?? '') : ''}
+          />
         </div>
       </div>
     </article>
