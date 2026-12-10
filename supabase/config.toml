@@ -1,2 +1,12 @@
 [functions.registro-institucional]
 verify_jwt = false
+
+# La funcion verifica el Bearer mediante Auth.getUser y vuelve a autenticar la
+# clave actual. Las RPC de gestion usan la clave de servidor solo despues de
+# verificar identidad; no se confia en el rol declarado por el cliente.
+[functions.seguridad-cuenta]
+verify_jwt = false
+
+# Auth.getUser y estado/rol real de Administracion se verifican en el cuerpo.
+[functions.resolver-gestion-cuenta]
+verify_jwt = false
