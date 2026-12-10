@@ -13,6 +13,8 @@ import CatalogoBuscador from './features/contenido/CatalogoBuscador'
 import FichaObra from './features/contenido/FichaObra'
 import PerfilAutor from './features/contenido/PerfilAutor'
 import MisListas from './features/contenido/MisListas'
+import MisEscritos from './features/contenido/MisEscritos'
+import FormularioEscrito from './features/contenido/FormularioEscrito'
 import DashboardMetricas from './features/bibliotecas/DashboardMetricas'
 import GestionEjemplares from './features/bibliotecas/GestionEjemplares'
 import GestionPrestamos from './features/bibliotecas/GestionPrestamos'
@@ -83,11 +85,8 @@ function AppContent() {
               Catálogo
             </NavLink>
 
-            {estaActivo && perfil?.tipo_usuario === 'lector_escritor' && (
-              <NavLink to="/mis-listas" className={clasesNav}>
-                Mis listas
-              </NavLink>
-            )}
+            {/* Mis listas y Mis escritos están en el menú del nombre de usuario
+                (ControlesSesion). */}
 
             {/* Módulo Bibliotecas: cada rol ve solo sus pantallas (CU08–CU11, CU16). */}
             {estaActivo && perfil?.tipo_usuario === 'biblioteca' && (
@@ -151,6 +150,12 @@ function AppContent() {
             {/* CU06a. Sin RutaProtegida a propósito: sin sesión la vista invita
                 a ingresar en vez de redirigir. */}
             <Route path="/mis-listas" element={<MisListas />} />
+
+            {/* Escritos propios. Igual que Mis listas: sin RutaProtegida, la
+                vista explica por qué no se puede publicar en vez de redirigir. */}
+            <Route path="/mis-escritos" element={<MisEscritos />} />
+            <Route path="/mis-escritos/nuevo" element={<FormularioEscrito />} />
+            <Route path="/mis-escritos/:idObra/editar" element={<FormularioEscrito />} />
 
             <Route
               path="/gestion-prestamos"

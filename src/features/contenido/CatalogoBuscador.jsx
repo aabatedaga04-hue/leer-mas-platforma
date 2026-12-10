@@ -675,12 +675,6 @@ export default function CatalogoBuscador() {
                         </span>
                       )}
                       <Estrellas valor={obra.promedioCalificacion} />
-                      {/* Una sola fila por obra: las ediciones se ven en la ficha. */}
-                      {obra.cantidadEdiciones > 1 && (
-                        <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-400">
-                          {obra.cantidadEdiciones} ediciones
-                        </span>
-                      )}
                     </div>
 
                     {obra.sinopsis && (
