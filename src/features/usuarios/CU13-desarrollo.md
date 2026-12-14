@@ -23,6 +23,8 @@ La migración se aplicó a `leer-mas-db` (`oggoveqjdwaqpufnyntd`) como `20261214
 
 ## Comprobaciones y pendientes
 
+El recorrido real y sus límites están registrados en `CU13-aceptacion-manual.md`.
+
 - `node --test src/features/usuarios/cu13Database.test.js`: cuatro casos con PostgreSQL local de PGlite sobre el SQL real; creación atómica, permisos, avisos optativos, reportes y moderación.
 - `npm test`, `npm run build`, `npm run lint` y `git diff --check` forman la puerta automática. La advertencia previa de lint en `contenido/piezasObra.jsx` pertenece a otro módulo.
 - Antes de integrar: comprobar el flujo manual con cuentas activas de distintos roles, la lectura del foro desde móvil y el aviso entre dos cuentas. La cuenta personal de prueba usada para CU02 fue dada de baja y eliminada; no se fabrican resultados manuales.
