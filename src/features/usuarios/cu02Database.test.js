@@ -50,7 +50,8 @@ before(async () => {
   await db.exec((await sql('schema_LEER_supabase.sql')).replace(/CREATE EXTENSION IF NOT EXISTS "pgcrypto";[^\n]*/, ''))
   for (const archivo of ['vista_obra_busqueda.sql','fn_catalogar_libro.sql','fecha_publicacion_original.sql','orden_por_anio.sql','ficha_obra_completa.sql',
     'cu01_autenticacion_registro.sql','cu01_politicas_transversales.sql','cu01_cierre_seguridad.sql','cu02_perfil_basico.sql',
-    'cu02_perfil_publico.sql','cu02_catalogo_preferencias.sql','cu02_sincronizar_correo.sql','cu02_gestion_cuenta.sql','cu02_recomendaciones_editorial.sql']) await db.exec(await sql(archivo))
+    'cu02_perfil_publico.sql','cu02_catalogo_preferencias.sql','cu02_sincronizar_correo.sql','cu02_gestion_cuenta.sql','cu02_recomendaciones_editorial.sql',
+    'cu02_quitar_imagen_null.sql']) await db.exec(await sql(archivo))
 })
 beforeEach(async () => { await db.exec('BEGIN'); await alta(lector); await alta(otra) })
 afterEach(async () => { await db.exec('ROLLBACK; RESET ROLE') })
@@ -182,6 +183,36 @@ test('CU02 imagen privada solo admite escritura propia y lectura publica de la i
   assert.equal((await primera("SELECT count(*)::int AS n FROM storage.objects WHERE bucket_id='imagenes-perfil'")).n, 1)
   await guardar('imagen', null)
   assert.equal((await propio()).imagen_ruta, null)
+})
+
+test('CU02 quitar imagen admite NULL SQL de RPC y null JSON sin modificar otra cuenta', async () => {
+  const ruta = `${lector}/11111111-1111-4111-8111-111111111111.png`
+  const rutaAjena = `${otra}/22222222-2222-4222-8222-222222222222.png`
+  await identidad(otra)
+  await db.query("INSERT INTO storage.objects(bucket_id,name) VALUES ('imagenes-perfil',$1)", [rutaAjena])
+  await guardar('imagen', rutaAjena)
+  await identidad(lector)
+  await db.query("INSERT INTO storage.objects(bucket_id,name) VALUES ('imagenes-perfil',$1)", [ruta])
+  await guardar('biografia', 'Conservar mi presentación')
+  for (const valorNulo of [null, 'null']) {
+    await guardar('imagen', ruta)
+    // No usar guardar(): JSON.stringify(null) ocultaba el NULL SQL que envía RPC.
+    await db.query('SELECT public.fn_actualizar_perfil_publico($1,$2::jsonb)', ['imagen', valorNulo])
+    assert.equal((await propio()).imagen_ruta, null)
+    assert.equal((await propio()).biografia, 'Conservar mi presentación')
+    // La RPC desvincula; Storage se limpia después, desde el servicio existente.
+    assert.equal((await primera("SELECT count(*)::int AS n FROM storage.objects WHERE name=$1", [ruta])).n, 1)
+  }
+  for (const invalido of ['null', '', false, 0, {}, []]) {
+    await rechaza('imagen', invalido, /imagen/)
+  }
+  await identidad(otra)
+  assert.equal((await propio()).imagen_ruta, rutaAjena)
+  const seguridad = () => primera("SELECT proacl::text AS permisos, proowner, prosecdef, proconfig, md5(pg_get_functiondef(oid)) AS huella FROM pg_proc WHERE oid='public.fn_actualizar_perfil_publico(text,jsonb)'::regprocedure")
+  const antes = await seguridad()
+  await identidad(null, 'postgres')
+  await db.exec((await sql('cu02_quitar_imagen_null.sql')).replace(/^\s*(BEGIN|COMMIT);\s*$/gm, ''))
+  assert.deepEqual(await seguridad(), antes)
 })
 
 test('CU02 obtiene obras publicadas reales y excluye borradores u obras ajenas', async () => {

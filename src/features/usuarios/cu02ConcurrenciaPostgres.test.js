@@ -61,7 +61,8 @@ before(async()=>{
   for(const nombre of ['schema_LEER_supabase.sql','vista_obra_busqueda.sql','fn_catalogar_libro.sql','fecha_publicacion_original.sql',
     'orden_por_anio.sql','ficha_obra_completa.sql','cu01_autenticacion_registro.sql','cu01_politicas_transversales.sql','cu01_cierre_seguridad.sql',
     'bibliotecas_cu08_cu16.sql','cu06_listas.sql','obra_ediciones.sql','bibliotecas_cu08_cu16.sql','cu01_permisos_solicitudes.sql',
-    'cu02_perfil_basico.sql','cu02_perfil_publico.sql','cu02_catalogo_preferencias.sql','cu02_gestion_cuenta.sql','cu02_resolucion_gestion.sql']){
+    'cu02_perfil_basico.sql','cu02_perfil_publico.sql','cu02_catalogo_preferencias.sql','cu02_gestion_cuenta.sql','cu02_resolucion_gestion.sql',
+    'cu02_quitar_imagen_null.sql']){
     await ejecutar((await readFile(new URL(`../../../database/${nombre}`,import.meta.url),'utf8')).replace(/\r\n/g,'\n'))
   }
   const comunes={politicas_aceptadas:'true',terminos_version:'MVP-1',privacidad_version:'MVP-1',telefono:'+54 1112345678',pais:'Argentina',provincia:'Buenos Aires',localidad:'La Plata'}

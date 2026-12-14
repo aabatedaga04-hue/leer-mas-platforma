@@ -2,6 +2,8 @@
 
 Actualización del 9 de diciembre de 2026. Se completó la configuración de correo que estaba pendiente. El PR #8 continúa en borrador hasta la aceptación manual y la revisión del equipo; no se integró CU02 a `main`.
 
+La aceptación real comenzó después y su estado actual está en `CU02-aceptacion-manual.md`; los apartados fechados el 9 de diciembre conservan la evidencia de ese momento. La corrección del 14 de diciembre se registra al final.
+
 ## Configuración verificada
 
 El conector permite base/funciones pero no configuración Auth ni secretos; la CLI no tenía sesión. Se utilizó el panel de Supabase con la sesión existente de `francoipinciroli` y el proyecto `leer-mas-db`, sin obtener contraseñas, tokens o claves administrativas.
@@ -42,3 +44,13 @@ Registro de CI: fuente `ca1894380311d9f41a9675ae8aa76c2b372cf596`, [Validar plat
 Los escenarios y el orden siguen en `CU02-cierre.md`. Una consulta de solo lectura encuentra dos cuentas personales activas, una Biblioteca activa, una pendiente y un administrador activo; no existe una Editorial activa para el recorrido real. Se necesita una cuenta editorial de prueba antes de acreditar esa variante. No se convierten cuentas existentes ni se aprueba la Biblioteca pendiente del titular para facilitarlo.
 
 La revisión conjunta con CU16 y las pruebas manuales de los titulares continúan pendientes. La configuración completada no equivale a haber recibido y confirmado correos reales ni a validar Storage con sesiones reales.
+
+## Corrección de quitar imagen — 14 de diciembre
+
+La aceptación detectó un fallo real: la RPC recibía NULL SQL al quitar la imagen, pero solo contemplaba `null` JSON. Se agregó `database/cu02_quitar_imagen_null.sql`, generado inicialmente con la CLI y ubicado en `database/` según la estructura del equipo. Aplicar este parche después de `cu02_gestion_cuenta.sql` y de cualquier script previo que redefina `fn_actualizar_perfil_publico`. No recrea tablas ni cambia políticas, roles o permisos; modifica únicamente la condición de eliminación y admite reaplicación.
+
+Despliegue: migración remota `20261214141104`, nombre `cu02_quitar_imagen_null`. Huella MD5 de la función: `2e372036fbbae56bdbd86f1a527a2877` antes y `e89fdd668de148b2b93085d93cd0749f` después. Se conservaron grants, propietario y configuración; huella agregada de las otras funciones públicas sin cambios: `bbbc8fb8f8ec8ae56a0dfa619efd0b55`. Los asesores no añadieron avisos respecto de su lectura previa.
+
+La regresión falla antes del parche y pasa después con NULL SQL y null JSON, sin afectar la imagen de otro usuario ni la biografía. La reaplicación conserva definición y permisos. Validación local: 157 pruebas de Usuarios aprobadas, tres de concurrencia omitidas por falta de conexión efímera y cinco de Bibliotecas aprobadas; lint y build correctos con los avisos preexistentes. La nueva ejecución de concurrencia en CI se registra cuando termine.
+
+Verificación real: «Quitar imagen» mostró éxito y persistió al recargar; la imagen quedó desvinculada y su carpeta Storage sin objetos. La recarga posterior por el titular y el rechazo de archivos inválidos siguen pendientes en el registro manual.

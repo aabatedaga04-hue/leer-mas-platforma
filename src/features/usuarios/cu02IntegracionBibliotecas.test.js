@@ -40,7 +40,7 @@ before(async () => {
     'ficha_obra_completa.sql','cu01_autenticacion_registro.sql','cu01_politicas_transversales.sql','cu01_cierre_seguridad.sql',
     'bibliotecas_cu08_cu16.sql','cu06_listas.sql','obra_ediciones.sql','bibliotecas_cu08_cu16.sql','cu01_permisos_solicitudes.sql',
     'cu02_perfil_basico.sql','cu02_perfil_publico.sql','cu02_catalogo_preferencias.sql','cu02_sincronizar_correo.sql','cu02_gestion_cuenta.sql',
-    'cu02_recomendaciones_editorial.sql','cu02_resolucion_gestion.sql']) await db.exec(await leer(archivo))
+    'cu02_recomendaciones_editorial.sql','cu02_resolucion_gestion.sql','cu02_quitar_imagen_null.sql']) await db.exec(await leer(archivo))
   const comunes = {politicas_aceptadas:'true',terminos_version:'MVP-1',privacidad_version:'MVP-1',telefono:'+54 1112345678',pais:'Argentina',provincia:'Buenos Aires',localidad:'La Plata'}
   for (const [id,datos] of [[lector,{tipo_usuario:'lector_escritor',nombre:'Alex',apellido:'Prueba',apodo:'integracion_cu02'}],
     [biblioteca,{tipo_usuario:'biblioteca',nombre_institucion:'Biblioteca de prueba',cuit:'30999999990',direccion:'Calle 1'}],

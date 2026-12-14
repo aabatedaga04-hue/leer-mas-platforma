@@ -1,10 +1,10 @@
 # CU02 — Preparación del cierre
 
-Actualización: 9 de diciembre de 2026. Por decisión del usuario, las pruebas manuales se realizan al final, sobre la versión candidata, inmediatamente antes de integrar CU02 a `main`. No se consideran aprobadas por existir pruebas automáticas.
+Actualización: 14 de diciembre de 2026. Por decisión del usuario, las pruebas manuales se realizan al final, sobre la versión candidata, inmediatamente antes de integrar CU02 a `main`. La ronda personal está en curso y sus resultados se registran en `CU02-aceptacion-manual.md`. No se consideran aprobadas por existir pruebas automáticas.
 
 ## Integración con el trabajo del equipo
 
-Se incorporó `main` hasta `9553547b067884800877ebfac53458dce7d0b76f` en `feature/cu02-gestion-perfil`, mediante merge `a5ff1a1`. El conflicto de `App.jsx` se resolvió conservando rutas y navegación de listas, autores, ejemplares, préstamos, métricas y solicitudes de rol, además de perfil y cambio de correo de CU02. Se mantiene la navegación desplazable en móvil. El acceso a Mi perfil se limita a los tres tipos incluidos en CU02; Administración conserva sus pantallas propias.
+Se incorporó `main` hasta `f624cd791688ea7f00267d6ae13e133d92f490b9` en `feature/cu02-gestion-perfil`, mediante merge `be0b0e8`, después de la actualización anterior `a5ff1a1`. El conflicto de `App.jsx` se resolvió conservando rutas de listas, autores, escritos, ejemplares, préstamos, métricas y solicitudes de rol, además de perfil y cambio de correo de CU02. Se conserva el nuevo menú del compañero para listas y escritos, y el acceso a Mi perfil de CU02. Se mantiene la navegación desplazable en móvil. El acceso a Mi perfil se limita a los tres tipos incluidos en CU02; Administración conserva sus pantallas propias. CI #35 aprobó la candidata actualizada.
 
 Las comparaciones de huellas SQL de los fixtures CU01/CU16 y Bibliotecas normalizan CRLF a LF en las pruebas de Windows. No cambian las funciones SQL, sus huellas esperadas ni los permisos remotos. El comentario de `supabase/config.toml` refleja el uso limitado de la clave de servidor introducido en la etapa 4.
 
@@ -29,13 +29,13 @@ CU16 fue incorporado a `main` por el módulo Bibliotecas del Integrante 3. Su pa
 
 El punto de entrega de CU02 es el pedido pendiente con los datos verificados vigentes, como establecen A4 y A5.4.b. Con la continuación pedida se preparó una extensión propia en Usuarios, `/gestion-cuentas`, y dos RPC con prefijo CU02, sin modificar la pantalla ni las RPC de altas. Su revisión se coordina con el responsable de CU16 antes del merge. El contrato está en `CU02-contrato-CU16.md` y su implementación en `CU02-etapa-5.md`. Los controles actuales están en la etapa 6; el recorrido manual sigue pendiente.
 
-## Pruebas manuales finales — todas pendientes
+## Pruebas manuales finales — en curso
 
 La aceptación comenzó el 10 de diciembre y se registra en `CU02-aceptacion-manual.md`. El usuario autorizó reutilizar el mismo correo y recrear la cuenta entre actores; esa decisión actualiza la restricción anterior de conservar su Biblioteca pendiente. La limpieza de QA se mantiene separada de la baja funcional de CU02 y no modifica cuentas de compañeros.
 
-Realizarlas sobre el mismo commit que se propone integrar, con cuentas dedicadas de prueba y usando los formularios de la aplicación. La Biblioteca pendiente del titular no se convierte, aprueba ni desactiva para facilitar este recorrido. Las contraseñas y enlaces de correo se introducen directamente por el probador; no se guardan en la documentación o el PR.
+Realizarlas sobre la versión que se propone integrar, con cuentas dedicadas de prueba y usando los formularios de la aplicación. La Biblioteca pendiente de QA se eliminó y se recreó como Lector-Escritor por autorización expresa del titular, comprobando antes la ausencia de relaciones de negocio y preservando las cuentas ajenas. La limpieza entre actores no sustituye las pruebas de baja funcional ni su conservación de historial. Las contraseñas y enlaces de correo se introducen directamente por el probador; no se guardan en la documentación o el PR.
 
-Precondición detectada por consulta de solo lectura: no existe una Editorial activa en leer-mas-db. Antes de acreditar esa variante debe prepararse su cuenta de prueba mediante el proceso autorizado del equipo. No se modifica el tipo de una cuenta existente para suplirla. La baja real debe ensayarse únicamente con una cuenta de prueba destinada a ese fin, conservando el historial esperado.
+Al preparar las pruebas se detectó que no existía una Editorial activa en leer-mas-db. Antes de acreditar esa variante debe recrearse la cuenta de QA y completar su proceso institucional autorizado, reutilizando el correo acordado. No se cambia directamente el tipo de una cuenta para suplir el alta y la revisión institucional. La baja real debe ensayarse únicamente con la cuenta de prueba destinada a ese fin, conservando el historial esperado.
 
 | Recorrido | Resultado esperado |
 | --- | --- |
