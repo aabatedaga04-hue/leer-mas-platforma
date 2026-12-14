@@ -13,16 +13,16 @@ Se incorporan los cambios de `main` hasta `f624cd791688ea7f00267d6ae13e133d92f49
 | MAN-01 | Ingreso de cuenta personal activa y acceso a Mi perfil | Aprobado: cuenta confirmada, activa y acceso real observado |
 | MAN-02 | Edición individual, persistencia, cancelación y alias único | Aprobado en recorridos ensayados: guardado y recarga de nombre/alias, cancelación y rechazo de alias ocupado con borrador conservado |
 | MAN-03 | País, provincia, localidad y teléfono | Aprobado en recorridos ensayados: búsqueda, selección relacionada, persistencia, prefijo y rechazo de teléfono incompleto |
-| MAN-04 | Foto, reemplazo, eliminación y rechazo de archivo inválido | Parcial: carga y reemplazo probados; fallo de eliminación corregido y verificado en cuenta real; reingreso de imagen e inválidos pendientes |
-| MAN-05 | Biografía, perfil profesional, preferencias y enlaces | Parcial: presentación y enlaces persistentes; máximo de 12 géneros y 12 intereses comprobado; obras y otras validaciones pendientes |
+| MAN-04 | Foto, reemplazo, eliminación y rechazo de archivo inválido | Parcial: carga/reemplazo y eliminación corregida probados; archivos inválidos diferidos por decisión expresa del titular |
+| MAN-05 | Biografía, perfil profesional, preferencias y enlaces | Parcial: presentación y enlaces persistentes, límites de preferencias/enlaces y rechazo de URL inválida comprobados; obras y otras variantes pendientes |
 | MAN-06 | Privacidad y lectura pública desde otra sesión | Parcial: presentación pública y ocultación general correctas; contacto/ubicación ocultos; otras variantes pendientes |
 | MAN-07 | Contraseña, recuperación y renovación de sesión anterior | Parcial: cambio e ingreso probados, sesión previa revocada; titular informa completar recuperación; negativos pendientes |
-| MAN-08 | Cambio de correo, verificaciones y errores | Pendiente |
+| MAN-08 | Cambio de correo, verificaciones y errores | Parcial: rechazo real por cupo tratado en español y correo anterior conservado; recorrido exitoso pendiente del proveedor |
 | MAN-09 | Perfil editorial, nombre comercial y recomendaciones | Pendiente |
 | MAN-10 | Perfil de Biblioteca y datos institucionales | Pendiente |
 | MAN-11 | Solicitud de cambio legal, revisión, rechazo/aprobación | Pendiente |
 | MAN-12 | Obligaciones, solicitud de baja institucional y resolución | Pendiente |
-| MAN-13 | Baja personal, cierre de acceso y conservación de historial | Pendiente |
+| MAN-13 | Baja personal, cierre de acceso y conservación de historial | Parcial: baja real sin obligaciones, acceso rechazado, cero sesiones y datos/preferencias conservados; bloqueos con obligaciones e historial de préstamos no ensayados manualmente |
 | MAN-14 | Rutas y menú compartidos, roles ajenos y móvil | Pendiente |
 
 Para MAN-08 se requiere un correo alternativo temporal y volver al correo base antes de la siguiente ronda; las restricciones del proveedor de email se informan como impedimento si aparecen. No se declara aprobado un cambio exitoso solo por probar un rechazo o por mantener el mismo correo.
@@ -68,3 +68,31 @@ El titular informó «La imagen no es válida» al quitarla y adjuntó captura; 
 Se agregó la regresión con NULL SQL y null JSON, tipos inválidos, conservación de biografía, aislamiento de otra cuenta e idempotencia/permisos del parche. Falló antes de corregir y pasó después. El ajuste incremental `database/cu02_quitar_imagen_null.sql` se aplicó a leer-mas-db como migración `20261214141104`. Se conservaron propietario, permisos, SECURITY DEFINER y search_path; la huella del resto de funciones públicas se mantuvo igual. Los avisos del asesor quedaron iguales antes/después.
 
 Después se pulsó «Quitar imagen» en la sesión real del titular: apareció «Imagen quitada correctamente». Al recargar no reaparecieron la foto ni el botón de quitar. Consulta de solo lectura: imagen desvinculada y cero objetos en la carpeta de imagen de esa cuenta. El resto del perfil permanece guardado. Falta que el titular vuelva a cargar su foto y probar los archivos inválidos; no se da por aprobado todo MAN-04.
+
+El titular confirmó después que funciona correctamente. La comprobación posterior encontró el perfil sin foto, consistente con una eliminación, y no acredita por sí sola una nueva carga; el reemplazo exitoso ya había sido informado antes. Sigue pendiente el rechazo manual de archivos inválidos.
+
+La corrección `89efd73df1630ab6cbb0810414e04a343050871f` pasó ambos jobs de CI #36 (`49306060202`): 157 pruebas de Usuarios, cinco de Bibliotecas y tres con PostgreSQL real, 165 aprobadas en total. El log de concurrencia registra tres aprobadas, cero fallidas y cero omitidas.
+
+Se probó un enlace con texto sin formato URL: validación en español «Ingresá una dirección web válida, por ejemplo https://sitio.com.». Se probó `ftp://example.com`: rechazo por requerir HTTP/HTTPS y borrador conservado. El editor admitió cinco filas, deshabilitó agregar otra y volvió a habilitarlo al quitar una. Se descartaron las filas de prueba conservando D3S. Se intentó publicar contacto sin datos: «Completá al menos un medio de contacto antes de hacerlo visible.». Se descartó también ese borrador y se mantuvo el contacto oculto; no se publicaron datos privados ni direcciones de prueba.
+
+## MAN-08 — límite del proveedor de correo
+
+El titular confirmó acceso a su dirección alternativa y envió el cambio temporal desde el formulario. Se mostró «Se alcanzó el límite de envíos. Esperá antes de intentar nuevamente.», sin anunciar éxito. Consulta de logs del proyecto entre 14:00 y 14:20:14 UTC del 14 de diciembre: Auth registró `over_email_send_rate_limit`. La consulta de solo lectura de la cuenta confirmó que Gmail continúa vigente en Auth y usuario, sin `email_change`, sin fecha de envío de cambio y sin confirmaciones pendientes. La dirección alternativa no estaba registrada previamente.
+
+La documentación vigente del [límite de Auth](https://supabase.com/docs/guides/auth/rate-limits) indica dos correos por hora para todo el proyecto con el proveedor incluido; [SMTP](https://supabase.com/docs/guides/auth/auth-smtp) también restringe ese proveedor a direcciones del equipo. No se comprobaron aún las restricciones de destinatario para la alternativa: el intento se detuvo antes por cupo. No se fija una hora exacta de reintento ni se declara aprobado el cambio exitoso. Se conserva la decisión de posponer SMTP; no se alteraron confirmaciones, límites ni permisos para evitar este rechazo.
+
+## Preparación de baja personal y cambio de actor
+
+El titular difirió expresamente la prueba de imágenes inválidas y pidió dar de baja la cuenta personal para probar Editorial con el mismo correo. Antes de la baja se verificó identidad exacta de QA, cuenta activa, cero préstamos, cero obras y cero sanciones vigentes; el control de obligaciones permite desactivar. Se tomó una referencia de conservación de los datos existentes. Primero se utilizará la baja funcional de la aplicación y se comprobarán ocultación, cierre de acceso y conservación; después se hará la limpieza administrativa de QA para liberar el correo. No se convierte directamente el tipo de usuario ni se considera aprobada una baja solo por borrar la cuenta.
+
+El titular completó la baja desde la aplicación con su contraseña y confirmación e informó que el ingreso posterior muestra cuenta deshabilitada. Consulta de solo lectura: estado `baja`, cero sesiones en Auth, cuenta Auth conservada y las tres opciones de privacidad en falso. Coincidieron antes/después las huellas de usuario sin estado (`b85b0c0765c0628bebf0ffbcfea4cfc1`), lector sin visibilidad (`8501b31c9002f8a10264a055f4ff8876`) y presentación sin flags de privacidad (`44e21b65e154476ef853182e868ec534`). Se conservaron las siete preferencias. No había listas, obras, reseñas ni préstamos antes o después; esta ronda no acredita conservación de un préstamo histórico que no existía. La limpieza administrativa posterior queda separada de esta evidencia de baja lógica.
+
+Después de documentar esa conservación se realizó la limpieza autorizada para reutilizar el correo. Una comprobación previa recorrió las relaciones por claves foráneas del usuario y sus subtipos: no había relaciones de negocio ni archivos de esa cuenta en los buckets utilizados. Se eliminó exclusivamente el usuario de QA `99a6177c-6b5e-468a-8753-eec5b03a0add` mediante Authentication y se observó confirmación de éxito. La limpieza, distinta de la baja funcional, elimina sus datos de perfil/preferencias por cascada para preparar el siguiente registro. Las cuatro cuentas ajenas permanecen. No se convirtió directamente el rol a Editorial ni se aprobó ninguna institución.
+
+## Alta Editorial — rechazada por cupo
+
+El titular completó el formulario institucional y recibió «Se realizaron demasiados intentos. Esperá unos minutos y probá nuevamente.». Los logs Auth de 14:28 a 14:33:23 UTC del 14 de diciembre registraron `over_email_send_rate_limit`: era el cupo de correos y no una validación de contraseña o PDF. La consulta de solo lectura no encontró cuenta Auth, usuario ni solicitud para el correo de QA; no quedó un alta parcial que limpiar.
+
+Se corrigió la traducción de `registro-institucional` para distinguir el cupo de correo del límite de solicitudes y evitar prometer un plazo de minutos no informado por el proveedor. Se mantuvo HTTP 429 y no se cambió ningún cupo, confirmación, validación, política ni flujo de documentos. La nueva prueba cubre códigos nativos y mensajes de compatibilidad, sin cargas, bajas ni finalización de solicitudes ante el rechazo. Antes de desplegar se compararon ambos archivos con la versión remota 3: coincidían. Se desplegó la versión 4, ACTIVE, con verify_jwt=false tal como ya estaba configurado, y se volvió a comprobar la coincidencia de fuentes.
+
+Validación local de este ajuste: 158 pruebas de Usuarios aprobadas y tres casos de concurrencia omitidos explícitamente sin conexión efímera; lint/build correctos con avisos preexistentes. La cuenta Editorial y sus pruebas siguen pendientes hasta que el proveedor admita el envío; no se considera registrada por haber completado el formulario.
