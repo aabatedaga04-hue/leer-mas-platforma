@@ -1,4 +1,4 @@
-name: Validar CU01
+name: Validar plataforma
 
 on:
   pull_request:
@@ -23,6 +23,41 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Comprobar Bibliotecas junto con la integración de Usuarios
+        run: node --test src/features/bibliotecas/*.test.js
       - run: npm run lint
       - run: npm run build
       # La compilacion y los tests no necesitan claves ni escriben en Supabase.
+
+  concurrencia_cu02:
+    name: CU02 con PostgreSQL real
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: cu02_concurrencia
+          POSTGRES_PASSWORD: postgres_qa_solo_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cu02_concurrencia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Comprobar cliente PostgreSQL
+        run: psql --version
+      - name: Comprobar bajas y préstamos con conexiones simultáneas
+        env:
+          CU02_POSTGRES_TEST_URL: postgresql://postgres:postgres_qa_solo_ci@127.0.0.1:5432/cu02_concurrencia
+        run: node --test src/features/usuarios/cu02ConcurrenciaPostgres.test.js

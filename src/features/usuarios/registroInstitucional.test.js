@@ -190,6 +190,23 @@ test('rechazo de Auth y respuesta ofuscada no disparan cargas ni borrados', asyn
   }
 })
 
+test('registro distingue cupo de correo de limite de intentos y no carga documentos ante el rechazo', async () => {
+  for (const [errorAlta, esperado] of [
+    [{ code: 'over_email_send_rate_limit', message: 'Rate limit reached' }, /límite de envíos de correo/],
+    [{ message: 'Email rate limit exceeded' }, /límite de envíos de correo/],
+    [{ code: 'over_request_rate_limit', message: 'Limit reached' }, /demasiados intentos/],
+    [{ message: 'Too many requests' }, /demasiados intentos/],
+  ]) {
+    const { handler, llamadas } = escenario({ errorAlta })
+    const respuesta = await handler(peticion({ tipo: 'editorial' }))
+    assert.equal(respuesta.status, 429)
+    const { error } = await respuesta.json()
+    assert.match(error, esperado)
+    assert.doesNotMatch(error, /minutos/)
+    assert.equal(llamadas.some(([accion]) => ['carga', 'limpieza', 'baja', 'rpc'].includes(accion)), false)
+  }
+})
+
 test('si falla el segundo PDF, compensa únicamente la cuenta y el primer archivo de esa alta', async () => {
   const { handler, llamadas } = escenario({ fallaSegundaCarga: true })
   assert.equal((await handler(peticion())).status, 500)

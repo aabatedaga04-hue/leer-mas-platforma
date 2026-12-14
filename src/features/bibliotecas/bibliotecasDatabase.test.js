@@ -13,7 +13,9 @@ const idBiblioteca = '00000000-0000-4000-8000-0000000000b1'
 const idLector = '00000000-0000-4000-8000-0000000000a1'
 const idOtroLector = '00000000-0000-4000-8000-0000000000a2'
 
-const leer = (archivo) => readFile(new URL(`../../../database/${archivo}`, import.meta.url), 'utf8')
+// Las huellas auditadas corresponden a LF; Git para Windows puede escribir CRLF.
+// Normalizar la copia de prueba no modifica scripts ni guardas del despliegue.
+const leer = async (archivo) => (await readFile(new URL(`../../../database/${archivo}`, import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
 const primera = async (sql, parametros = []) => (await db.query(sql, parametros)).rows[0]
 const identidad = async (id, rol = 'authenticated') => {
   await db.exec('RESET ROLE')

@@ -67,7 +67,9 @@ const permisosSolicitudes = async () => {
   await db.exec(sql.replace(/^\s*(BEGIN|COMMIT);\s*$/gm, ''))
 }
 const contratoCu16 = async () => {
-  await db.exec(await readFile(new URL('./fixtures/cu16-contrato-remoto.sql', import.meta.url), 'utf8'))
+  // Git para Windows puede escribir CRLF; la fuente remota auditada usa LF.
+  // Normalizar solo el fixture conserva la comparacion real de las huellas SQL.
+  await db.exec((await readFile(new URL('./fixtures/cu16-contrato-remoto.sql', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'))
 }
 
 test('ajuste de permisos es opcional si CU16 no esta instalado', async () => {
@@ -124,7 +126,9 @@ test('contrato administrativo lista y resuelve una editorial sin perder identida
 
 test('actualizacion de version previa valida su huella y conserva cuentas existentes', async () => {
   await alta(idLector)
-  await db.exec(await readFile(new URL('./fixtures/cu01-perfil-previo.sql', import.meta.url), 'utf8'))
+  // La huella auditada se calculo con LF; Git para Windows puede escribir CRLF.
+  const previo = await readFile(new URL('./fixtures/cu01-perfil-previo.sql', import.meta.url), 'utf8')
+  await db.exec(previo.replace(/\r\n/g, '\n'))
   const actualizacion = await readFile(new URL('../../../database/cu01_actualizacion_version_previa.sql', import.meta.url), 'utf8')
   await db.exec(actualizacion.replace(/^\s*(BEGIN|COMMIT);\s*$/gm, ''))
   assert.equal((await primera('SELECT count(*)::int AS total FROM usuario')).total, 1)

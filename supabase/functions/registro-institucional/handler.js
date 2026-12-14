@@ -149,7 +149,12 @@ return async (request) => {
     })
     if (errorAlta) {
       if (/already registered/i.test(errorAlta.message)) return responder(origen, 409, { error: 'Ya existe una cuenta asociada a ese correo electrónico.' })
-      if (/rate limit/i.test(errorAlta.message)) return responder(origen, 429, { error: 'Se realizaron demasiados intentos. Esperá unos minutos y probá nuevamente.' })
+      if (errorAlta.code === 'over_email_send_rate_limit' || /email rate limit/i.test(errorAlta.message)) {
+        return responder(origen, 429, { error: 'Se alcanzó el límite de envíos de correo del servicio. Esperá antes de intentar nuevamente.' })
+      }
+      if (errorAlta.code === 'over_request_rate_limit' || /rate limit|too many requests/i.test(errorAlta.message)) {
+        return responder(origen, 429, { error: 'Se realizaron demasiados intentos. Esperá antes de probar nuevamente.' })
+      }
       return responder(origen, 400, { error: 'No fue posible crear la cuenta. Revisá que el CUIT no esté registrado.' })
     }
     if (!alta.user || alta.user.identities?.length === 0) return responder(origen, 409, { error: 'Ya existe una cuenta asociada a ese correo electrónico.' })

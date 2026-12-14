@@ -15,6 +15,7 @@ export function AuthProvider({ children }) {
   const [solicitud, setSolicitud] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
+  const [avisoSeguridad, setAvisoSeguridad] = useState(null)
   const versionCarga = useRef(0)
   const sesionVigente = useRef(null)
 
@@ -93,15 +94,21 @@ export function AuthProvider({ children }) {
 
   const iniciarSesion = useCallback(
     async (credenciales) => {
+      setAvisoSeguridad(null)
       const datos = await iniciarSesionApi(credenciales)
       const perfilActual = await cargarCuenta(datos.session)
+      if (['baja','suspendido'].includes(perfilActual?.estado)) {
+        try { await cerrarSesionApi() } finally { await cargarCuenta(null) }
+        throw new Error(perfilActual.estado==='baja'?'Esta cuenta está desactivada. Contactá a la FLC si necesitás revisar su estado.':'Esta cuenta está suspendida. Contactá a la FLC para consultar su estado.')
+      }
       return perfilActual
     },
     [cargarCuenta],
   )
 
-  const cerrarSesion = useCallback(async () => {
+  const cerrarSesion = useCallback(async (opciones = {}) => {
     await cerrarSesionApi()
+    setAvisoSeguridad(opciones.contrasenaActualizada ? 'contrasena_actualizada' : opciones.cuentaDesactivada ? 'cuenta_desactivada' : null)
     await cargarCuenta(null)
   }, [cargarCuenta])
 
@@ -115,6 +122,7 @@ export function AuthProvider({ children }) {
       solicitud,
       cargando,
       error,
+      avisoSeguridad,
       estaAutenticado: Boolean(sesion?.user),
       estaActivo: perfil?.estado === 'activo',
       estaPendiente: perfil?.estado === 'pendiente',
@@ -122,7 +130,7 @@ export function AuthProvider({ children }) {
       cerrarSesion,
       refrescar,
     }),
-    [sesion, perfil, solicitud, cargando, error, iniciarSesion, cerrarSesion, refrescar],
+    [sesion, perfil, solicitud, cargando, error, avisoSeguridad, iniciarSesion, cerrarSesion, refrescar],
   )
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>

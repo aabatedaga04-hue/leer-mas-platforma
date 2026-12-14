@@ -45,6 +45,7 @@ Para el CU01, configurar en Supabase Auth:
 
 - Confirmación de correo habilitada.
 - Site URL local: `http://localhost:5173`. Autorizar únicamente estas cuatro redirecciones, sin comodines: `/verificar-correo` y `/restablecer-contrasena` tanto en `http://localhost:5173` como en `http://127.0.0.1:5173`.
+- Si se incorpora CU02, conservar esas cuatro y agregar `/confirmar-cambio-correo` en ambos hosts: seis URLs exactas en total. En leer-mas-db ya se configuraron y se habilitó `CU02_CAMBIO_CORREO_HABILITADO=true`. La preparación del cierre y las pruebas manuales pendientes están en `src/features/usuarios/CU02-cierre.md`; el detalle de configuración está en `CU02-etapa-6.md` del mismo módulo.
 - Contraseña: mínimo 8 caracteres, mayúscula A-Z, minúscula a-z, número 0-9 y símbolo ASCII. Configurar en Supabase el preset correspondiente y mantenerlo igual en la web y la función institucional. Ver `src/features/usuarios/CU01-politica-contrasenas.md`.
 
 El registro consulta el catálogo público de CountriesNow para ofrecer países, prefijos telefónicos y localidades normalizadas. No requiere una clave adicional y muestra un error recuperable si el servicio no está disponible.
