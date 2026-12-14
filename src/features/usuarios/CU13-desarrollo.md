@@ -15,6 +15,8 @@ Rama `feature/cu13-foros`, creada desde `main` (`0f49c27`). Alcance del módulo 
 
 `database/cu13_moderacion_hilo.sql` es incremental: oculta título y respuestas cuando Administración oculta el mensaje inicial de un hilo, y rechaza nuevas respuestas en ese caso. Su prueba usa los dos SQL en orden. No se reescribe ni reaplica la primera migración.
 
+El ajuste incremental se aplicó y verificó en `leer-mas-db` como `20261214191058_cu13_moderacion_hilo`. Las políticas de lectura quedaron limitadas a hilos y publicaciones activos.
+
 La interfaz ofrece listado paginado, filtro de categoría, estado vacío, detalle, nueva conversación, respuestas, seguimiento, avisos, reportes y bandeja administrativa. Se mantienen los borradores de texto si falla el envío. Los mensajes muestran texto sin interpretar HTML.
 
 La migración se aplicó a `leer-mas-db` (`oggoveqjdwaqpufnyntd`) como `20261214190717_cu13_foros_comunidad`, desde el SQL versionado de la rama. La comprobación posterior confirmó ambas tablas, las cinco RPC, cero hilos previos alterados y ausencia de INSERT directo sobre `foro` y `publicacion_foro` para `authenticated`. Las cinco RPC requieren sesión; `anon` no tiene EXECUTE. El asesor de seguridad conserva 14 avisos previos de funciones accesibles a `anon`; añadió cinco avisos de funciones `SECURITY DEFINER` accesibles a `authenticated`, esperados por las RPC que verifican cuenta y rol internamente. No se ampliaron permisos anónimos.
