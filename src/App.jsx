@@ -33,6 +33,7 @@ import RutaProtegida from './features/usuarios/RutaProtegida'
 import VerificarCorreo from './features/usuarios/VerificarCorreo'
 import VistaPreviaPerfil from './features/usuarios/VistaPreviaPerfil'
 import SolicitudesGestionCuenta from './features/usuarios/SolicitudesGestionCuenta'
+import ForosComunidad from './features/usuarios/ForosComunidad'
 import { useAuth } from './features/usuarios/useAuth'
 
 const CLASES_FOCO =
@@ -96,6 +97,8 @@ function AppContent() {
               </NavLink>
             )}
 
+            {estaActivo && <NavLink to="/foros" className={clasesNav}>Foros</NavLink>}
+
             {/* Mis listas y Mis escritos están en el menú del nombre de usuario
                 (ControlesSesion). */}
 
@@ -154,6 +157,9 @@ function AppContent() {
             <Route path="/mi-perfil" element={<RutaProtegida roles={['lector_escritor', 'biblioteca', 'editorial']}><MiPerfil /></RutaProtegida>} />
             <Route path="/perfil/:idUsuario" element={<VerPerfilPublico />} />
             <Route path="/gestion-cuentas" element={<RutaProtegida roles={['administrador']}><SolicitudesGestionCuenta /></RutaProtegida>} />
+            <Route path="/foros" element={<RutaProtegida><ForosComunidad /></RutaProtegida>} />
+            <Route path="/foros/moderacion" element={<RutaProtegida roles={['administrador']}><ForosComunidad moderacion /></RutaProtegida>} />
+            <Route path="/foros/:idForo" element={<RutaProtegida><ForosComunidad /></RutaProtegida>} />
             {import.meta.env.DEV && <Route path="/vista-previa-cu02" element={<VistaPreviaPerfil />} />}
             <Route path="/terminos" element={<DocumentoLegalMvp tipo="terminos" />} />
             <Route path="/privacidad" element={<DocumentoLegalMvp tipo="privacidad" />} />
