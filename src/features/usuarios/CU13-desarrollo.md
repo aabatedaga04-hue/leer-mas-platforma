@@ -15,6 +15,8 @@ Rama `feature/cu13-foros`, creada desde `main` (`0f49c27`). Alcance del módulo 
 
 La interfaz ofrece listado paginado, filtro de categoría, estado vacío, detalle, nueva conversación, respuestas, seguimiento, avisos, reportes y bandeja administrativa. Se mantienen los borradores de texto si falla el envío. Los mensajes muestran texto sin interpretar HTML.
 
+La migración se aplicó a `leer-mas-db` (`oggoveqjdwaqpufnyntd`) como `20261214190717_cu13_foros_comunidad`, desde el SQL versionado de la rama. La comprobación posterior confirmó ambas tablas, las cinco RPC, cero hilos previos alterados y ausencia de INSERT directo sobre `foro` y `publicacion_foro` para `authenticated`. Las cinco RPC requieren sesión; `anon` no tiene EXECUTE. El asesor de seguridad conserva 14 avisos previos de funciones accesibles a `anon`; añadió cinco avisos de funciones `SECURITY DEFINER` accesibles a `authenticated`, esperados por las RPC que verifican cuenta y rol internamente. No se ampliaron permisos anónimos.
+
 ## Comprobaciones y pendientes
 
 - `node --test src/features/usuarios/cu13Database.test.js`: cuatro casos con PostgreSQL local de PGlite sobre el SQL real; creación atómica, permisos, avisos optativos, reportes y moderación.
