@@ -2,6 +2,8 @@
 
 Inicio: 10 de diciembre de 2026. Actualización: 14 de diciembre de 2026. Estado: primera ronda personal en curso.
 
+Entrega para prototipo autorizada posteriormente por el titular el 14 de diciembre: se posponen las pruebas manuales restantes y se solicita integrar/publicar la versión disponible para la presentación. Ver `CU02-prototipo.md`. Los estados de esta tabla conservan la evidencia real; una prueba pospuesta no pasa a aprobada por esta decisión.
+
 El usuario autorizó reutilizar su mismo correo de pruebas, eliminando/recreando la cuenta para cambiar de actor. Esta decisión reemplaza la restricción anterior de conservar su Biblioteca pendiente durante todas las pruebas. La limpieza se limita a esa cuenta de QA y sus datos; no modifica usuarios de compañeros. Antes de limpiar cada ronda se registran los resultados y se comprueba si existen obras, préstamos u otras relaciones que requieran conservarse o revisarse.
 
 Orden previsto: Lector-Escritor, Editorial y Biblioteca. La resolución institucional se coordina con el probador de Administración para validar también la separación de actores. La baja funcional y la limpieza administrativa para reiniciar pruebas son operaciones distintas: primero debe comprobarse que la baja conserva el historial, antes de reiniciar la cuenta.

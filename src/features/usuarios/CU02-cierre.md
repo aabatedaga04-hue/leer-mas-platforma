@@ -2,6 +2,8 @@
 
 Actualización: 14 de diciembre de 2026. Por decisión del usuario, las pruebas manuales se realizan al final, sobre la versión candidata, inmediatamente antes de integrar CU02 a `main`. La ronda personal está en curso y sus resultados se registran en `CU02-aceptacion-manual.md`. No se consideran aprobadas por existir pruebas automáticas.
 
+Decisión posterior del mismo día: el titular pidió integrar/publicar para presentar un prototipo y posponer los recorridos manuales restantes. Para esta entrega prevalece `CU02-prototipo.md`; se conservan a continuación los criterios de cierre completo como tareas posteriores. Las pruebas omitidas siguen pendientes y no se atribuye aprobación a compañeros.
+
 ## Integración con el trabajo del equipo
 
 Se incorporó `main` hasta `f624cd791688ea7f00267d6ae13e133d92f490b9` en `feature/cu02-gestion-perfil`, mediante merge `be0b0e8`, después de la actualización anterior `a5ff1a1`. El conflicto de `App.jsx` se resolvió conservando rutas de listas, autores, escritos, ejemplares, préstamos, métricas y solicitudes de rol, además de perfil y cambio de correo de CU02. Se conserva el nuevo menú del compañero para listas y escritos, y el acceso a Mi perfil de CU02. Se mantiene la navegación desplazable en móvil. El acceso a Mi perfil se limita a los tres tipos incluidos en CU02; Administración conserva sus pantallas propias. CI #35 aprobó la candidata actualizada.
