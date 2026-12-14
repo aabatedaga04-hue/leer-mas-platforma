@@ -63,6 +63,8 @@ before(async () => {
   `)
   const migracion = await readFile(new URL('../../../database/cu13_foros.sql', import.meta.url), 'utf8')
   await db.exec(migracion)
+  const moderacion = await readFile(new URL('../../../database/cu13_moderacion_hilo.sql', import.meta.url), 'utf8')
+  await db.exec(moderacion)
 })
 
 after(async () => { await db.close() })
@@ -134,5 +136,9 @@ test('solo Administración puede descartar u ocultar reportes', async () => {
   await db.query('SELECT public.fn_cu13_resolver_reporte($1,$2)', [reporte, true])
   await identidad(null, 'postgres')
   assert.equal((await primera('SELECT estado FROM public.publicacion_foro WHERE id_publicacion=$1', [publicacion])).estado, 'oculta')
+  assert.equal((await primera('SELECT estado FROM public.foro WHERE id_foro=$1', [hilo])).estado, 'oculta')
   assert.equal((await primera('SELECT estado FROM public.reporte_publicacion_foro WHERE id_reporte=$1', [reporte])).estado, 'revisado')
+  await identidad(bruno)
+  assert.equal((await primera('SELECT count(*)::int AS n FROM public.foro WHERE id_foro=$1', [hilo])).n, 0)
+  await assert.rejects(db.query('SELECT public.fn_cu13_responder($1,$2)', [hilo, 'Un mensaje después de ocultar.']), /no está disponible/)
 })
